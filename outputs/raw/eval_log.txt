@@ -1,0 +1,110 @@
+﻿=== stage main ===
+done ppo: 50 episodes
+done apf: 50 episodes
+done astar: 50 episodes
+done hac_ppo: 50 episodes
+done mpc: 50 episodes
+done dwa: 50 episodes
+done rrtstar: 50 episodes
+saved D:\强化学习\outputs\raw\main_eval.csv (350 rows) and D:\强化学习\outputs\raw\main_eval.json
+=== stage main done in 292s ===
+=== stage ablation ===
+done no_shield: 50 episodes
+done no_smooth: 50 episodes
+done no_weather: 50 episodes
+done small: 50 episodes
+done no_lagrangian: 50 episodes
+done hac_ppo: 50 episodes
+saved D:\强化学习\outputs\raw\ablation_eval.csv (300 rows) and D:\强化学习\outputs\raw\ablation_eval.json
+=== stage ablation done in 256s ===
+=== stage generalization ===
+done ppo:ood_lwc: 40 episodes
+done ppo:ood_wind: 40 episodes
+done hac_ppo:ood_wind: 40 episodes
+done mpc:ood_lwc: 40 episodes
+done astar:ood_lwc: 40 episodes
+done hac_ppo:ood_lwc: 40 episodes
+done ppo:ood_combo: 40 episodes
+done mpc:ood_wind: 40 episodes
+done astar:ood_wind: 40 episodes
+done hac_ppo:ood_combo: 40 episodes
+done rrtstar:ood_lwc: 40 episodes
+done mpc:ood_combo: 40 episodes
+done astar:ood_combo: 40 episodes
+done rrtstar:ood_wind: 40 episodes
+done rrtstar:ood_combo: 40 episodes
+saved D:\强化学习\outputs\raw\generalization_eval.csv (600 rows) and D:\强化学习\outputs\raw\generalization_eval.json
+=== stage generalization done in 557s ===
+=== stage robustness ===
+done noiseppo:0.5: 30 episodes
+done noiseppo:0.0: 30 episodes
+done noiseppo:1.0: 30 episodes
+done noisempc:0.0: 30 episodes
+done noisempc:0.5: 30 episodes
+done noisehac_ppo:0.0: 30 episodes
+done noisehac_ppo:0.5: 30 episodes
+done noisehac_ppo:1.0: 30 episodes
+done noiseppo:1.5: 30 episodes
+done noiseppo:2.0: 30 episodes
+done noisempc:1.0: 30 episodes
+done noisehac_ppo:1.5: 30 episodes
+done windppo:0.5: 30 episodes
+done noisempc:1.5: 30 episodes
+done noisehac_ppo:2.0: 30 episodes
+done noisempc:2.0: 30 episodes
+done windppo:1.0: 30 episodes
+done windhac_ppo:0.5: 30 episodes
+done windppo:1.5: 30 episodes
+done windmpc:0.5: 30 episodes
+done windhac_ppo:1.0: 30 episodes
+done windmpc:1.0: 30 episodes
+done windppo:2.0: 30 episodes
+done windhac_ppo:1.5: 30 episodes
+done latppo:0.0: 30 episodes
+done windhac_ppo:2.0: 30 episodes
+done windmpc:1.5: 30 episodes
+done latppo:50.0: 30 episodes
+done lathac_ppo:0.0: 30 episodes
+done windmpc:2.0: 30 episodes
+done latmpc:0.0: 30 episodes
+done latppo:100.0: 30 episodes
+done lathac_ppo:50.0: 30 episodes
+done latppo:200.0: 30 episodes
+done latmpc:50.0: 30 episodes
+done lathac_ppo:100.0: 30 episodes
+done latmpc:100.0: 30 episodes
+done lathac_ppo:200.0: 30 episodes
+done latmpc:200.0: 30 episodes
+saved D:\强化学习\outputs\raw\robustness_eval.csv (1170 rows) and D:\强化学习\outputs\raw\robustness_eval.json
+=== stage robustness done in 723s ===
+=== stage realtime ===
+done rtppo:5.0Hz:200.0ms: 5 episodes
+done rtppo:5.0Hz:0.0ms: 5 episodes
+done rtppo:5.0Hz:100.0ms: 5 episodes
+done rthac_ppo:5.0Hz:200.0ms: 5 episodes
+done rthac_ppo:5.0Hz:100.0ms: 5 episodes
+done rthac_ppo:5.0Hz:0.0ms: 5 episodes
+done rtppo:10.0Hz:0.0ms: 5 episodes
+done rtppo:10.0Hz:100.0ms: 5 episodes
+done rtppo:10.0Hz:200.0ms: 5 episodes
+done rthac_ppo:10.0Hz:0.0ms: 5 episodes
+done rthac_ppo:10.0Hz:100.0ms: 5 episodes
+done rthac_ppo:10.0Hz:200.0ms: 5 episodes
+done rtppo:20.0Hz:0.0ms: 5 episodes
+done rtppo:20.0Hz:100.0ms: 5 episodes
+done rtppo:20.0Hz:200.0ms: 5 episodes
+done rthac_ppo:20.0Hz:0.0ms: 5 episodes
+done rthac_ppo:20.0Hz:100.0ms: 5 episodes
+done rthac_ppo:20.0Hz:200.0ms: 5 episodes
+saved D:\强化学习\outputs\raw\realtime_eval.csv (90 rows) and D:\强化学习\outputs\raw\realtime_eval.json
+=== stage realtime done in 521s ===
+=== stage edge ===
+done edgeppo: 25 episodes
+done edgesmall: 25 episodes
+done edgehac_ppo: 25 episodes
+saved D:\强化学习\outputs\raw\edge_closed_loop_fp32.csv (75 rows) and D:\强化学习\outputs\raw\edge_closed_loop_fp32.json
+saved D:\强化学习\outputs\raw\edge_closed_loop_int8.csv (25 rows) and D:\强化学习\outputs\raw\edge_closed_loop_int8.json
+=== stage edge done in 169s ===
+=== stage trajectories ===
+saved representative trajectories
+=== stage trajectories done in 9s ===

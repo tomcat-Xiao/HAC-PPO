@@ -1,0 +1,22 @@
+\begin{table*}[t]
+\centering
+\caption{Procedural weather-scenario parameters and their physical rationale.}
+\label{tab:scenario}
+\small
+\begin{tabular}{p{3.8cm}p{6.2cm}p{5.6cm}}
+\toprule
+Quantity & Sampling range / distribution & Basis \\
+\midrule
+LWC peak (cloud cells) & lognormal, median 1.25 g/m$^3$, $\sigma$=0.45, clipped 0.25--3.5 & Stratiform 0.1--0.5, convective 0.5--3 g/m$^3$; supercooled cores up to a few g/m$^3$ \\
+Cloud cell size & $r_x,r_y\in[0.45,2.0]$ km, $r_z\in[0.28,0.95]$ km & Convective/stratiform cell scales \\
+EDR turbulence & background lognormal median 0.084, cell peaks up to 0.7 m$^{2/3}$s$^{-1}$ & ICAO-style EDR: light $\sim$0.1, moderate 0.2--0.4, severe $>$0.4 \\
+Wind at 2 km & lognormal, median 8.5 m/s, $\sigma$=0.28 & Lower-tropospheric flow 3--16 m/s \\
+Power-law exponent & $U(0.10,0.25)$ & Open-terrain boundary-layer profiles \\
+Shallow shear layer & amplitude 3.0--7.5 m/s, width 0.12--0.28 km & Strong vertical shear at cloud/inversion interfaces \\
+Travelling gusts & 1--4 m/s, wavelength 1.5--4 km, period 80--240 s & Gust front / gravity-wave scales \\
+Temperature & 15$\pm$3 $^\circ$C at ground, 6.5 K/km lapse, inversion 0--2.5 K & ISA-like troposphere \\
+Icing & LWC and $T\in[-20,0]^\circ$C, peak near $-10^\circ$C & Supercooled-water icing envelope \\
+Terrain & four Gaussian hills, 0.12--0.45 km, off-route & Low mountain ridges \\
+\bottomrule
+\end{tabular}
+\end{table*}

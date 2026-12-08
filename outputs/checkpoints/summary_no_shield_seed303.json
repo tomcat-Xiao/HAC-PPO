@@ -1,0 +1,15 @@
+{
+  "variant": "no_shield",
+  "seed": 303,
+  "steps": 79872,
+  "lambda": 2.0,
+  "wall_time_s": 705.5149767398834,
+  "parameter_count": 165924,
+  "macs": 276288,
+  "episodes": 116,
+  "last_success_rate": 0.82,
+  "last_cost_mean": 0.11995743495180194,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.02065404923632741,
+  "predictor_iters": 300
+}

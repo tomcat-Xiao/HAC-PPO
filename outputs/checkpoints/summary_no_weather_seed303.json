@@ -1,0 +1,15 @@
+{
+  "variant": "no_weather",
+  "seed": 303,
+  "steps": 79872,
+  "lambda": 1.8815722656250031,
+  "wall_time_s": 748.0331003665924,
+  "parameter_count": 182196,
+  "macs": 142784,
+  "episodes": 113,
+  "last_success_rate": 0.8,
+  "last_cost_mean": 0.08188669737012438,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.02116802679374814,
+  "predictor_iters": 300
+}

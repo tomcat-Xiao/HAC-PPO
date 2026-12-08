@@ -1,0 +1,1069 @@
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{url}
+\urlstyle{same}
+
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.02}
+
+\newcommand{\cvar}{\mathrm{CVaR}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\argmin}{\operatorname*{arg\,min}}
+\newcommand{\dd}{\mathrm{d}}
+
+\raggedbottom
+
+\begin{document}
+
+\title[Safety-Shielded Benchmark for Weather-Modification UAVs]{A Reproducible Safety-Shielded Benchmark for Local Trajectory Correction of Weather-Modification UAVs: A Paired Evaluation with Explicit Negative Results}
+
+\author[1]{\fnm{Qinghui}\sur{Xiao}}
+
+\author*[1]{\fnm{Jie}\sur{Jia}}\email{corresponding@example.com}
+
+\author*[2]{\fnm{Zhen}\sur{Bin}}\email{corresponding2@example.com}
+
+\affil*[1]{\orgname{Nanchang Hangkong University}, \orgaddress{\city{Nanchang}, \state{Jiangxi}, \country{China}}. ORCID: Q. Xiao [to be completed]; J. Jia [to be completed]}
+
+\affil[2]{\orgname{Jiangxi Provincial Meteorological Bureau}, \orgaddress{\city{Nanchang}, \state{Jiangxi}, \country{China}}. ORCID: Z. Bin [to be completed]}
+
+\abstract{This paper studies online local trajectory correction for weather-modification unmanned aerial vehicles (UAVs) that must transit hazardous airspace with high liquid-water-content cores, icing zones, wind shear, turbulence and terrain. Rather than claiming algorithmic superiority, we contribute a reproducible benchmark, a paired protocol separating the safety shield from the learning algorithm, and an explicit negative-results record. The benchmark couples procedural three-dimensional atmospheric fields, a reduced-order fixed-wing UAV with icing and high-temperature derating, forward-looking radar/lidar sensing with noise, dropout and delay, a shared flyability layer, and an onboard inference loop. Hazard-aware constrained proximal policy optimization (HAC-PPO) combines constrained PPO, conditional value-at-risk (CVaR) shaping, a GRU hazard predictor, and a sampling-based safety projection layer. We compare it with PPO using the identical shield and base observation, and with PPO using the identical shield and forecast input, the latter an input-matched control. Across ten seeds and 100 paired scenarios, HAC-PPO reaches a success rate of 0.910, an intrusion rate of 0.035, a CVaR$_{0.9}$ hazard of 0.336 and a worst-5\% clearance of 0.406 km; the matched baselines reach 0.900/0.024/0.307/0.564 km and 0.880/0.026/0.288/0.597 km. None of the 40 safety-metric comparisons survives Holm correction (minimum adjusted $p=0.078$), and 0 of 32 ablation comparisons survives (minimum adjusted $p=0.50$). Under out-of-distribution shifts, intrusion remains 0.099 and 0.098 while success (0.775 and 0.800) is below the matched shield. The full pipeline runs in 0.319 ms per step on a CPU thread, and the predictor's forecast accuracy is unverified. The contribution is a reusable benchmark and an honest negative result.}
+
+\keywords{weather modification, unmanned aerial vehicle, safe reinforcement learning, safety shielding, benchmark, negative results}
+
+\pacs[JIRS Subject Categories]{(2), (5)}
+
+\pacs[MSC Classification]{93C85, 68T40, 90C40}
+
+\maketitle
+
+\section{Introduction}
+
+Airborne weather modification is a mature operational activity in which aircraft deliver seeding material to a target cloud volume. The vehicle must reach a release point inside a specified time window, and it must do so while avoiding airspace in which the airframe, sensors or payload could be compromised. Unmanned aerial vehicles (UAVs) are attractive for this role because they remove the pilot from the most exposed segment and allow repeated low-altitude sampling \cite{Bruintjes1999,Flossmann2019,Knowles2021,ASCE2016}. The same properties make guidance harder: the vehicle is small, the energy budget is tight, the forward sensor is short-range and noisy, and the atmosphere is a partially observable hazard field whose wind is time-varying.
+
+This paper is deliberately narrow in scope. A UAV takes off from a ground station and follows a nominal route toward a release point. The onboard forward radar/lidar detects hazardous airspace at short range, and the controller may make local corrections around the nominal route---1.8 km laterally and 0.8 km vertically---but may not perform a global replan. This reflects both mission logic (the release point and window are fixed) and communication reality (the link to the ground station may be intermittent). The operational question is therefore not ``which global planner is optimal?'' but ``can a small onboard policy reduce hazardous exposure while still completing the transit?''
+
+The hazard definition matters for the application. Cloud seeding intentionally targets cloud volumes, so ``entering a cloud'' cannot by itself be a failure. We therefore distinguish light, seedable cloud from \emph{hazardous} airspace: high LWC cores, supercooled icing zones, severe turbulence, strong shear, and high-temperature low-level plumes. A step is counted as an intrusion only when the continuous hazard severity exceeds 0.5. The 1.5\% per-step budget used in the constrained formulation is an engineering safety budget, not a certification threshold; it is set conservatively and is not claimed to follow from a regulation. The simulation does not model seeding microphysics, and all application-level conclusions are limited to hazard-avoiding transit.
+
+The starting point of this work was a conventional algorithmic narrative: combine constrained PPO, CVaR, a hazard predictor, a safety shield, smoothness regularisation and domain randomisation, and show that the combination beats baselines. The paired evaluation does not support that narrative. The additional machinery does not produce a statistically detectable safety gain over a PPO policy equipped with the same shield, and several point estimates are worse. Rather than tune the protocol until a significant difference appears, we retain the pre-specified evaluation and report the negative result as the main empirical finding. This is the right outcome for a benchmark paper: a benchmark is useful when it can falsify a plausible claim.
+
+The contributions are as follows.
+
+\begin{enumerate}
+\item \textbf{A reproducible 3-D partially observable benchmark for weather-modification UAVs.} The benchmark includes anisotropic LWC cloud cells, supercooled icing, a power-law boundary layer, a shallow shear layer, travelling gusts, Ornstein--Uhlenbeck turbulence, EDR, temperature inversions, warm plumes, and terrain. A reduced-order 3-DOF fixed-wing model includes turn-rate and climb-rate limits, actuator lag, an energy model, and icing/high-temperature derating. Forward sensing has range-dependent noise, 2\% dropout and one-step delay; actions are delayed by one step; the policy never sees the global field. All scenario splits, seeds and per-episode records are fixed and released with the manuscript.
+\item \textbf{A paired evaluation protocol that separates the shield from the algorithm.} We add PPO with the identical safety layer but the base observation (no forecast), and a strict input-matched PPO with the identical safety layer and the identical five-frame/108-dimensional forecast input. The latter is the only baseline that matches HAC-PPO's full observation. All methods share a platform-level flyability layer (terrain envelope, speed floor, command-rate limit, terminal recovery) and the same noisy, delayed sensing. Common random numbers are used throughout, and the Holm family includes every non-reference method in the comparison table.
+\item \textbf{An explicit negative result.} At 79{,}872 environment steps, ten seeds and 100 paired scenarios, no safety metric distinguishes HAC-PPO from the matched shield baselines after correction, and the ablation identifies no component with a measurable safety benefit. The paper reports this rather than reframing the method as a success. It also reports where classical planners complete more missions but expose the vehicle more, which is a property of the benchmark rather than a victory for any method.
+\item \textbf{A deployment-oriented measurement, not a deployment claim.} We measure parameter counts, MACs, single-thread host-CPU latency, dynamic INT8 quantisation, closed-loop quantised performance, and 5/10/20 Hz stress tests with injected delay. We do not have Jetson-class hardware or flight tests, and we do not describe the system as deployable.
+\end{enumerate}
+
+The remainder reviews related work (Section~\ref{sec:related}), formulates the system (Section~\ref{sec:system}), presents the benchmark (Section~\ref{sec:benchmark}) and method (Section~\ref{sec:method}), reports the setup (Section~\ref{sec:setup}) and results (Section~\ref{sec:results}), and discusses threats to validity (Section~\ref{sec:discussion}).
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Classical local planning and model predictive control}
+
+Local hazard avoidance has a long history. Artificial potential fields (APF) combine an attractive goal term with repulsive terms and are cheap enough for onboard use, but they suffer from local minima and oscillation \cite{Khatib1986}. The dynamic window approach (DWA) samples admissible velocity commands and scores short forward rollouts; it handles kinematic limits well but is myopic \cite{Fox1997}. Graph search such as A* provides completeness and optimality on a discretised graph \cite{Hart1968}, while sampling-based planners such as RRT* provide asymptotic optimality under mild assumptions \cite{Karaman2011}. Model predictive control (MPC) solves a finite-horizon constrained optimisation problem at each replanning instant and has strong stability and constraint-handling foundations \cite{Mayne2000}. Recent UAV variants combine MPC with chance constraints \cite{Cao2025} or with control barrier functions \cite{Wang2025}.
+
+These methods remain strong baselines. Their weakness here is not sophistication but a mismatch of assumptions: they typically require an accurate local map, known obstacle geometry, or a ground-computer budget. The hazard field is a soft severity field sensed through a noisy forward beam, not a set of hard polyhedra; a planner that treats it as binary can be either overly conservative or dangerously optimistic.
+
+\subsection{Deep reinforcement learning for UAV navigation}
+
+Deep reinforcement learning (DRL) has been applied to UAV path planning and obstacle avoidance in two and three dimensions \cite{Tu2023,Hooshyar2023}. The appeal is that a policy can be trained end-to-end from sensor observations and can absorb nonlinear dynamics, wind and sensor noise without an explicit map. Recent work has demonstrated wind-aware control \cite{Huang2025} and sense-and-avoid systems with experimental validation \cite{Fiorio2025}. Risk-assessment methods for urban air mobility provide complementary tools for quantifying mid-air collision risk \cite{Su2025,YangUAM2024}. Reviews of UAV path planning note that most learned planners are evaluated in-distribution, with limited attention to tail risk, actuator delay or onboard inference cost \cite{Hooshyar2023}.
+
+A second gap is evaluation practice. Learned policies are often compared with weak or under-tuned classical baselines, and the safety layer---if one is used---is rarely separated from the learning algorithm. When a shield, a safety filter or a hand-crafted recovery law is responsible for most of the safety benefit, an ablation that removes the learning mechanism but keeps the shield is essential. This paper makes that comparison explicit and, in our case, finds no residual algorithmic advantage.
+
+\subsection{Constrained and safe reinforcement learning}
+
+The constrained Markov decision process (CMDP) is the natural formalism for a mission in which reward and safety are distinct objectives \cite{Altman1999}. Constrained policy optimisation (CPO) solves a trust-region problem with a linearised cost constraint \cite{Achiam2017}; Lagrangian methods instead adapt a multiplier by dual ascent and are compatible with any policy-gradient algorithm. Proximal policy optimisation (PPO) is the clipped-surrogate policy-gradient method used here \cite{Schulman2017}; it builds on trust-region policy optimisation \cite{Schulman2015}. Distributional and CVaR-based critics target the tail of the cost distribution rather than its mean \cite{Rockafellar2000,Chow2017,Yang2023,Zhang2025}. Surveys of state-wise safe reinforcement learning emphasise that a constraint on an expectation is weaker than a constraint on every visited state \cite{Zhao2023}.
+
+Shielding is a complementary idea: a runtime monitor or backup controller intercepts unsafe actions and replaces them with safe ones \cite{Alshiekh2018}. Control barrier functions provide a continuous-time certificate and are often implemented as a quadratic program that minimally modifies a nominal command \cite{Ames2017}. The safety projection used here is a discrete, sampling-based cousin of a barrier-function filter: it evaluates a small candidate set with a short rollout and returns the feasible candidate closest to the nominal action. Unlike a barrier-function filter, it does not provide a continuous-time guarantee; its guarantee is conditional on the prediction model, the sensed field and the candidate set.
+
+\subsection{Atmospheric hazards, turbulence and icing}
+
+Atmospheric hazard modelling for aviation has a long record. EDR is a standard turbulence metric, and its climatology from automated in situ reports is well documented \cite{Sharman2014}. UAV-based sensing of boundary-layer turbulence has advanced rapidly \cite{Shelekhov2022,Shelekhov2023}. Cloud microphysics provides the link between LWC, temperature and icing potential \cite{Pruppacher2010}, while boundary-layer meteorology provides the power-law wind profile and vertical structure used here \cite{Stull1988}. In-flight icing degrades lift, increases drag and reduces climb performance; recent UAV campaigns and ice-protection studies quantify these effects \cite{Muller2023,Han2023}. Certification-oriented icing envelopes are defined in aviation regulations and standards \cite{FAA2024,MIL1997}.
+
+Most DRL-for-UAV papers use a simplified wind field or a static obstacle map. We use a procedural field that is physically interpretable but inexpensive, and we make hazard severity continuous rather than binary. A policy can reduce severity without eliminating all encounters, and the tail is more informative than a collision flag. The cost is that severity is a modelling construct, treated as a construct-validity threat in Section~\ref{sec:threats}.
+
+\subsection{Onboard edge inference}
+
+Mobile edge computing and machine learning for UAVs have been surveyed extensively \cite{Ning2024}. The relevant constraints are latency, energy, memory and thermal headroom. Lightweight convolutional architectures \cite{Sandler2018}, integer-arithmetic quantisation \cite{Jacob2018} and TinyML deployment flows \cite{Shafique2021} are the standard tools. A recurring finding is that quantisation is not automatically faster for small models: the overhead of conversion, scheduling and fallback to floating-point kernels can dominate the arithmetic savings. We therefore measure latency rather than assuming it, and we report the batch-one result that is relevant to a closed-loop controller.
+
+\subsection{Positioning}
+
+The framework sits between classical local planning and end-to-end DRL. It uses a learned residual policy for adaptivity, but wraps the policy in a safety projection layer, a terminal recovery layer and platform-level envelope protection. The evaluation is paired and includes a PPO baseline with the same shield but the base observation, and a strict input-matched baseline with the same shield and forecast input, so that the safety projection and the forecast observation are not confounded with the learning algorithm. The paper is also explicit about what the simulation does not show: there is no flight test, no Jetson-class hardware measurement, and no claim that the CVaR, predictor or domain-randomisation components produce statistically significant gains at the sample sizes used here. In particular, the GRU predictor is not validated on held-out hazard rings; it is treated as an input feature, not as a forecasting contribution, and this is a reproducibility gap.
+
+\section{System and Problem Formulation}
+\label{sec:system}
+
+\subsection{Mission, operational concept and hazard definition}
+
+The UAV starts at $(1,0,0.8)$ km and must reach a release point at $(16,0,2.2)$ km inside the domain $[0,18]\times[-8,8]\times[0,5]$ km. The nominal route is the straight horizontal line between start and goal with a linear altitude ramp. The mission is successful if the vehicle arrives within 0.60 km horizontally and 0.15 km vertically of the goal, inside the 450--850 s window, without crashing or leaving the domain. The local-correction corridor is 1.8 km laterally and 0.8 km vertically; deviations beyond the corridor are penalised but not forbidden, because a hard corridor would make the problem artificially easy.
+
+The operational role assumed here is transit to a release point, not the seeding manoeuvre itself. Light cloud that is a candidate seeding volume is not treated as a hazard. Hazardous airspace is defined by the severity function in Section~\ref{sec:hazard}: high LWC cores, icing, turbulence, shear and heat. This distinction is essential; without it, a cloud-seeding mission and a cloud-avoidance objective would contradict each other. The 1.5\% per-step intrusion budget is an engineering choice made before the experiments and is used consistently in training and evaluation. It is not a regulatory threshold, and no claim of certification is made.
+
+Figure~\ref{fig:architecture} shows the onboard loop. The forward sensor produces a local weather tensor; the edge module runs the weather encoder, the hazard predictor, the policy and the safety projection; the flight controller tracks the resulting heading-rate, climb-rate and speed commands at 50 Hz; the outer local-correction loop runs at 1 Hz. The ground station is used for mission upload and telemetry only; it is not in the control loop. This is the key operational assumption: the edge module must be self-contained.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig_system_architecture.png}
+\caption{Onboard perception--edge inference--local correction--flight control loop. The ground station is used for mission upload and telemetry only; the safety projection and the policy run on the airborne edge module. The 50 Hz inner loop is an assumed tracking bandwidth; the simulation integrates at 0.25 s and closes the local-correction loop at 1 Hz.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Three-dimensional hazard field}
+\label{sec:hazard}
+
+The atmosphere is a three-dimensional analytic field formed as a sum of anisotropic Gaussian cloud cells. For a point $\mathbf{x}=(x,y,z)$, the LWC field is
+\begin{equation}
+L(\mathbf{x}) = L_0 + \sum_{k=1}^{K} L_k \exp\!\left[-\frac{1}{2}\left(\frac{(x-c_{x,k})^2}{r_{x,k}^2}
++\frac{(y-c_{y,k})^2}{r_{y,k}^2}+\frac{(z-c_{z,k})^2}{r_{z,k}^2}\right)\right],
+\label{eq:lwc}
+\end{equation}
+with $L_0=0.04$ g m$^{-3}$ and peak values sampled log-normally with median 1.25 g m$^{-3}$ and clipped to 0.25--3.5 g m$^{-3}$. Temperature follows an ISA-like lapse rate with an inversion term, cloud-cell anomalies and warm low-level plumes:
+\begin{equation}
+T(\mathbf{x}) = T_0 - \Gamma z + \Delta T_{\mathrm{inv}} e^{-\frac{1}{2}\left(\frac{z-z_{\mathrm{inv}}}{0.25}\right)^2}
++ \sum_{k} \Delta T_k\, g_k(\mathbf{x}) + \sum_{j} \Delta T_{\mathrm{heat},j}\, g_{\mathrm{heat},j}(\mathbf{x}),
+\label{eq:temp}
+\end{equation}
+where $\Gamma=6.5$ K km$^{-1}$, $T_0=15\pm3\,^\circ$C, $\Delta T_{\mathrm{inv}}\in[0,2.5]$ K, and the heat-plume amplitudes are 10--16 K.
+
+The cloud field is static within an episode. The cell count, centres $(c_{x,k},c_{y,k},c_{z,k})$, radii $(r_{x,k},r_{y,k},r_{z,k})$ and peak LWC $L_k$ are sampled once at episode start and then held fixed, so the cells do not move, grow or dissipate, and the LWC and temperature fields defined above have no explicit time dependence.
+
+The wind field is the only time-varying component of the atmosphere. It combines a power-law boundary layer, a shallow shear layer, cloud-cell circulation and downdraft, two travelling gusts, and an Ornstein--Uhlenbeck (OU) turbulence component, and it is updated at every inner integration step ($0.25$ s):
+\begin{equation}
+\mathbf{W}(\mathbf{x},t) = U_{\mathrm{ref}}\left(\frac{z}{z_{\mathrm{ref}}}\right)^{\alpha}\mathbf{e}_d
++ A_s \tanh\!\left(\frac{z-z_s}{w_s}\right)\mathbf{e}_s
++ \mathbf{W}_{\mathrm{cell}} + \mathbf{W}_{\mathrm{gust}}(t) + \mathbf{W}_{\mathrm{OU}}(t),
+\label{eq:wind}
+\end{equation}
+with $z_{\mathrm{ref}}=2$ km, $\alpha\in[0.10,0.25]$, $A_s\in[3.0,7.5]$ m s$^{-1}$, $w_s\in[0.12,0.28]$ km, gust amplitudes 1--4 m s$^{-1}$, gust wavelengths 1.5--4 km and periods 80--240 s. The OU component uses a correlation time of 18 s and a standard deviation of $1+2.5\,\mathrm{EDR}_{\mathrm{bg}}$ m s$^{-1}$, with the amplitude modulated by the local EDR. EDR has a log-normal background with median about 0.084 m$^{2/3}$ s$^{-1}$ and cell peaks up to 0.7 m$^{2/3}$ s$^{-1}$; cloud-cell circulation and downdraft are Gaussian-weighted tangential and vertical velocities. The travelling gusts and the OU turbulence are therefore advanced at every 0.25 s integration step, whereas the cloud-cell circulation pattern is fixed by the frozen cell parameters.
+
+The hazard severity is a continuous scalar in $[0,1]$:
+\begin{equation}
+h(\mathbf{x}) = \max\left\{h_{\mathrm{cloud}}, h_{\mathrm{ice}}, h_{\mathrm{turb}}, h_{\mathrm{shear}}, h_{\mathrm{heat}}\right\},
+\label{eq:hazard}
+\end{equation}
+with the components defined explicitly as
+\begin{align}
+h_{\mathrm{cloud}} &= 0.95\,\mathrm{clip}\!\left(\frac{L-0.55}{1.25},0,1\right), \label{eq:hcloud}\\
+h_{\mathrm{ice}} &= \mathrm{clip}\!\left(\frac{L-0.10}{1.00},0,1\right)
+\exp\!\left[-\frac{1}{2}\left(\frac{T+10}{8}\right)^2\right]
+\mathrm{clip}\!\left(\frac{z-0.15}{0.25},0,1\right), \label{eq:hice}\\
+h_{\mathrm{turb}} &= \mathrm{clip}\!\left(\frac{\mathrm{EDR}-0.10}{0.30},0,1\right), \label{eq:hturb}\\
+h_{\mathrm{shear}} &= \mathrm{clip}\!\left(\frac{\|\nabla W\|-0.010}{0.040},0,1\right), \label{eq:hshear}\\
+h_{\mathrm{heat}} &= \mathrm{clip}\!\left(\frac{T-30}{8},0,1\right)\mathrm{clip}\!\left(\frac{1.2-z}{1.0},0,1\right), \label{eq:hheat}
+\end{align}
+where the shear magnitude is the maximum of the vertical and horizontal gradient norms in s$^{-1}$. A step is counted as an \emph{intrusion} if $h>0.5$ and as a \emph{severe intrusion} if $h>0.8$. The evaluation clearance is the signed distance to the nearest hazard-cell ellipsoid; it is positive outside and negative inside, and it is never given to the policy. Table~\ref{tab:scenario} lists the sampling ranges and their physical rationale.
+
+\begin{table*}[t]
+\centering
+\caption{Procedural weather-scenario parameters and their physical rationale.}
+\label{tab:scenario}
+\small
+\begin{tabular}{p{2.9cm}p{5.1cm}p{4.3cm}}
+\toprule
+Quantity & Sampling range / distribution & Basis \\
+\midrule
+LWC peak (cloud cells) & lognormal, median 1.25 g/m$^3$, $\sigma$=0.45, clipped 0.25--3.5 & Stratiform 0.1--0.5, convective 0.5--3 g/m$^3$; supercooled cores up to a few g/m$^3$ \\
+Cloud cell size & $r_x,r_y\in[0.45,2.0]$ km, $r_z\in[0.28,0.95]$ km & Convective/stratiform cell scales \\
+EDR turbulence & background lognormal median 0.084, cell peaks up to 0.7 m$^{2/3}$s$^{-1}$ & ICAO-style EDR: light $\sim$0.1, moderate 0.2--0.4, severe $>$0.4 \\
+Wind at 2 km & lognormal, median 8.5 m/s, $\sigma$=0.28 & Lower-tropospheric flow 3--16 m/s \\
+Power-law exponent & $U(0.10,0.25)$ & Open-terrain boundary-layer profiles \\
+Shallow shear layer & amplitude 3.0--7.5 m/s, width 0.12--0.28 km & Strong vertical shear at cloud/inversion interfaces \\
+Travelling gusts & 1--4 m/s, wavelength 1.5--4 km, period 80--240 s & Gust front / gravity-wave scales \\
+Temperature & 15$\pm$3 $^\circ$C at ground, 6.5 K/km lapse, inversion 0--2.5 K & ISA-like troposphere \\
+Icing & LWC and $T\in[-20,0]^\circ$C, peak near $-10^\circ$C & Supercooled-water icing envelope \\
+Terrain & four Gaussian hills, 0.12--0.45 km, off-route & Low mountain ridges \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{UAV dynamics and energy}
+
+The UAV is a reduced-order 3-DOF point mass with state $\mathbf{s}=[x,y,z,\psi,\gamma,V,E,\eta_{\mathrm{ice}}]$, where $\psi$ is heading, $\gamma$ is flight-path angle, $V$ is airspeed, $E$ is remaining energy, and $\eta_{\mathrm{ice}}$ is an icing state. The kinematic equations are
+\begin{equation}
+\dot{x}=V\cos\gamma\cos\psi+W_x,\quad
+\dot{y}=V\cos\gamma\sin\psi+W_y,\quad
+\dot{z}=V\sin\gamma+W_z,
+\label{eq:kinematics}
+\end{equation}
+\begin{equation}
+\dot{\psi}=\omega,\qquad \dot{\gamma}=q,\qquad \dot{V}=a,
+\label{eq:rates}
+\end{equation}
+with $|\omega|\le g\tan\phi_{\max}/V$, $|\gamma|\le\gamma_{\max}$, and $V\in[V_{\mathrm{stall}},V_{\max}]$. The actuator loops are first-order with time constants $\tau_\psi=\tau_\gamma=2$ s and $\tau_V=3$ s. The default limits are $\phi_{\max}=35^\circ$, $\gamma_{\max}=10^\circ$, $V_{\min}=17$ m s$^{-1}$, $V_{\max}=32$ m s$^{-1}$ and $V_{\mathrm{cruise}}=23$ m s$^{-1}$. A command component $a_i\in[-1,1]$ maps to a turn-rate, climb-rate or acceleration demand through the corresponding bound plus the first-order lag.
+
+Propulsion power is modelled as parasite, induced and climb terms:
+\begin{equation}
+P = \frac{P_{\mathrm{par}}+P_{\mathrm{ind}}}{\eta_{\mathrm{prop}}}+\frac{mgV\sin\gamma}{\eta_{\mathrm{prop}}},
+\quad
+P_{\mathrm{par}}=\tfrac12\rho V^3 S C_{D0},
+\quad
+P_{\mathrm{ind}}=\frac{2(mg)^2}{\rho V S\pi AR e},
+\label{eq:power}
+\end{equation}
+with $m=25$ kg, $S=1.3$ m$^2$, $C_{D0}=0.030$, $AR=8$, $e=0.85$ and $\eta_{\mathrm{prop}}=0.75$. The battery capacity is 2 kWh. Icing accumulates at a rate proportional to icing severity and sublimates slowly; it reduces $C_{L,\max}$ by up to 25\%, increases $C_{D0}$ by up to 45\% and reduces the maximum climb rate by 30\%. Temperatures above 30$\,^\circ$C reduce climb capability by 12\% and increase power by 8\%. These derates enter the dynamics and the energy model directly rather than being applied only as post-hoc metrics \cite{Beard2012,Muller2023,Han2023,FAA2024,MIL1997}.
+
+\subsection{Partially observable MDP with noise and delay}
+\label{sec:pomdp}
+
+The true state is not observed. The forward sensor has range 2.5 km, azimuth field of view $\pm35^\circ$, elevation field of view $\pm15^\circ$, and a $9\times3\times4$ grid of forward rays (azimuth $\times$ elevation $\times$ range, 108 rays in total). Each cell returns hazard severity, three wind components and temperature, with range-dependent Gaussian noise (hazard standard deviation $0.05+0.03r$ with $r\in[0,1]$ across the range rings; wind noise $0.30$ m s$^{-1}$ scaled by $1+0.3r$; temperature noise $0.6$ K), 2\% dropout and one control-step delay. The policy observation is a pair $(\mathbf{o}^{\mathrm{w}}_t,\mathbf{o}^{\mathrm{s}}_t)$:
+\begin{itemize}
+\item $\mathbf{o}^{\mathrm{w}}_t\in\R^{8\times3\times9}$: four range rings of hazard severity, three wind components and temperature;
+\item $\mathbf{o}^{\mathrm{s}}_t\in\R^{27}$: route progress, lateral and vertical deviation, altitude, airspeed, flight-path angle, sine and cosine of heading error, goal distance, terrain clearance, icing state, heat derating, energy fraction, time fraction, previous action, delayed-action queue, forward maximum hazard, local wind and the nominal action.
+\end{itemize}
+The observation is a noisy, delayed function of the state, so the problem is a POMDP \cite{Kaelbling1998}. The policy never receives the global cloud field, the global wind field or the true hazard at its own position. Those quantities are used only by the simulator for dynamics, reward/cost and evaluation.
+
+The action is a three-dimensional residual command $\mathbf{a}_t\in[-1,1]^3$ for heading rate, climb rate and speed. It is added to a hazard-agnostic nominal path-following prior:
+\begin{equation}
+\mathbf{a}^{\mathrm{cmd}}_t=\operatorname{clip}\!\left(\mathbf{a}^{\mathrm{nom}}_t+\mathbf{a}^{\mathrm{res}}_t,-1,1\right),
+\quad
+\mathbf{a}^{\mathrm{nom}}_t=\left[\operatorname{clip}\!\left(\frac{\epsilon_\psi}{0.50}\right),
+\operatorname{clip}\!\left(\frac{\Delta\gamma}{0.18}\right),
+\operatorname{clip}\!\left(\frac{25-V}{5}\right)\right],
+\label{eq:residual}
+\end{equation}
+where $\epsilon_\psi$ is the heading error to the goal and $\Delta\gamma$ is the flight-path-angle error. The residual formulation improves sample efficiency and matches the operational meaning of a local correction, because the nominal prior already flies the route when no hazard is present.
+
+Two delays are explicit. A command generated at time $t$ is applied after $d_a$ control steps, and a scan acquired at time $t$ is observed after $d_s$ control steps. The nominal setting is $d_a=d_s=1$ (1 s at 1 Hz). Injected inference or communication latency $\tau$ is converted to additional steps, $\lceil \tau/\Delta t\rceil$, and enters the state transition rather than being analysed after the fact. A controller evaluated without delay can appear better than it will be on the aircraft.
+
+\subsection{Edge-computing closed loop}
+
+The edge module executes four operations per control period: (i) encode the forward weather tensor, (ii) predict the next hazard rings from the last five frames, (iii) evaluate the policy, and (iv) project the candidate command through the safety layer. The flight controller then tracks the command at the assumed 50 Hz inner-loop bandwidth. The real-time factor is
+\begin{equation}
+\mathrm{RTF}=\frac{\Delta t}{T_{\mathrm{infer}}},
+\label{eq:rtf}
+\end{equation}
+where $\Delta t$ is the control period and $T_{\mathrm{infer}}$ is the measured inference time. A real-time factor below one means that the policy cannot complete within the control period, so the effective action delay grows and performance degrades. We report the measured latency and the real-time factor for the nominal 1 Hz loop and for 5, 10 and 20 Hz stress tests.
+
+\section{Benchmark Design}
+\label{sec:benchmark}
+
+\subsection{Design principles}
+
+The benchmark is organised around five principles that follow from the problems identified in Section~\ref{sec:related}.
+
+\begin{enumerate}
+\item \textbf{Paired comparison.} Every method sees the same scenario and initial condition for a given seed and episode. All differences are computed on paired per-seed means, so scenario difficulty cancels.
+\item \textbf{Shield--algorithm separation.} A learned policy with a safety layer must be compared with the same policy with the same safety layer but without the algorithmic mechanisms under test. Otherwise the shield is confounded with the algorithm.
+\item \textbf{Platform fairness.} Low-level flyability constraints (terrain envelope, speed floor, command-rate limit, terminal recovery) are part of the aircraft, not of any algorithm. They are applied to every method, including classical planners.
+\item \textbf{Pre-specified primary family and correction.} The five safety metrics form the primary family. Holm correction uses all non-reference methods in the table, not one comparison at a time.
+\item \textbf{Negative results are results.} The protocol is fixed before the final run; a non-significant or adverse outcome is reported with the same prominence as a favourable one.
+\end{enumerate}
+
+\subsection{Scenario generator and data splits}
+\label{sec:splits}
+
+The procedural generator produces a scenario from a configuration dictionary containing the number of cloud cells, LWC distribution, EDR distribution, wind statistics, shear parameters, gust parameters, heat-plume count, terrain parameters and route-cell count. The in-distribution training and test families use 4--8 cloud cells, LWC median 1.25 g m$^{-3}$, wind median 8.5 m s$^{-1}$, shear exponent 0.10--0.25, gusts 1--4 m s$^{-1}$, and EDR median 0.12. The background EDR median (0.084) and the cloud-cell EDR median used for scenario sampling (0.12) refer to different quantities; the former is the ambient background, the latter is the median of the cell-peak distribution.
+
+The three out-of-distribution (OOD) families are: (i) high LWC, with 7--11 cells and LWC median 1.75 g m$^{-3}$; (ii) strong wind, with wind median 11.5 m s$^{-1}$, shear exponent 0.20--0.35 and gusts 3--7 m s$^{-1}$; and (iii) a combination of both, with 7--11 cells, LWC median 1.60 g m$^{-3}$, wind median 10.5 m s$^{-1}$, shear exponent 0.18--0.32 and gusts 2.5--6 m s$^{-1}$. OOD evaluation does not apply domain randomisation.
+
+Scenario seeds are generated by a split-specific offset applied to the policy seed and episode index. The test split uses offset 0, validation 555, the three OOD splits 111/222/333, robustness 444 and real-time 777. The offsets are disjoint, so the test scenarios do not overlap the validation, OOD, robustness or real-time scenarios. The main comparison uses seeds 101, 202, 303, 404, 505, 606, 707, 808, 909 and 1010, with ten episodes per seed (100 unique scenarios per method). Ablation, OOD, robustness and real-time experiments reuse policy seeds 101--505 with their own split offsets; they do not reuse test scenarios. This design is intended to prevent validation or OOD tuning from leaking into the test set.
+
+\subsection{Shared platform layer}
+\label{sec:platform}
+
+All methods share the same aircraft-level layer. It is applied at every control step, before the action delay and before any method-specific safety layer.
+
+\begin{itemize}
+\item \textbf{Command-rate limit.} The executed command increment is limited to 0.50 per step in the infinity norm.
+\item \textbf{Terrain envelope.} If terrain clearance is below 0.45 km, the turn command is reduced and a climb command of at least 0.8 is imposed.
+\item \textbf{Speed floor.} The speed command is floored at 0.70, corresponding to a target airspeed of about 28.5 m s$^{-1}$. After 550 s, if the goal is still more than 4 km away, a deadline-aware speed floor of 0.35 is added.
+\item \textbf{Terminal recovery.} Within 4.0 km of the goal and after $t>330$ s (120 s before the start of the arrival window), the command is blended toward the nominal pure-pursuit command. For residual policies the residual is scaled by 0.10; for absolute planners the planner command is blended with weight 0.10 toward the nominal command.
+\end{itemize}
+
+The platform layer is not an algorithmic contribution. It exists so that the comparison measures hazard awareness rather than low-level flyability. It is applied identically to APF, DWA, A*, RRT*, MPC, PPO, PPO+shield and HAC-PPO. The terminal recovery is deliberately strong near the goal; without it, late-arrival oscillations and terminal orbiting dominate the success metric. The cost is that the final 4 km are largely governed by the nominal controller for every method, which compresses differences; this is a deliberate design choice and a documented limitation.
+
+\subsection{Baselines}
+
+All baselines use the same noisy, delayed forward scan, the same action delay, the same dynamics, the same platform layer and the same metrics as the learned policies. Their parameters were tuned on the validation split (offset 555), which is disjoint from the test split.
+
+\begin{itemize}
+\item \textbf{APF}: goal attraction plus repulsion from the onboard hazard grid and terrain, with forward half-space filtering and a deadlock escape.
+\item \textbf{DWA/VO}: 31 candidate turn/climb/speed commands, eight-step forward prediction, and a cost with goal distance, hazard, clearance, smoothness and speed.
+\item \textbf{A*}: replanning every 20 steps on a local $\pm3$ km grid with 26-neighbour connectivity, using the onboard hazard query and pure-pursuit execution.
+\item \textbf{RRT*}: 180 sampled nodes in a local box every 30 steps, collision checks against the onboard hazard and terrain, path simplification and pure pursuit.
+\item \textbf{MPC}: eight-step horizon, 48 samples, two cross-entropy-method iterations, replanning every two steps, with terminal distance, hazard, terrain, energy and control-change costs.
+\item \textbf{PPO}: the same base observation ($27$-D state plus the current $8\times3\times9$ sensor tensor), network and training budget as HAC-PPO, but without the five-frame history/forecast input, cost constraint, safety layer, domain randomisation or smoothness term.
+\item \textbf{PPO + same shield}: ordinary PPO with no Lagrangian, no CVaR, no predictor, no domain randomisation and no smoothness term, but with the identical one-step safety projection layer, the same base observation (no forecast), network, training budget, platform envelope and terminal recovery. It therefore does not match HAC-PPO's full observation.
+\item \textbf{PPO + same shield + forecast}: the previous baseline plus the identical five-frame history, 108-dimensional forecast output, GRU structure and supervised pre-training/freezing procedure, but still without Lagrangian, CVaR, domain randomisation or smoothness. This is the strict input-matched baseline and the cleanest available contrast for the algorithmic mechanisms, because the forecast observation and the shield are held fixed.
+\end{itemize}
+
+The planner replanning periods (20 steps for A*, 30 for RRT*, 2 for MPC) are fixed design choices, not a compute-matched comparison; Section~\ref{sec:threats} treats this as a fairness threat. The learned policies are also not exactly compute-matched to the shield baselines: HAC-PPO includes the forecast input and the predictor, whereas PPO+shield does not. This is unavoidable if the forecast is part of the method, but it means that a difference cannot be attributed to the algorithm alone without the forecast-matched baseline.
+
+\subsection{Metrics}
+
+Table~\ref{tab:metrics} defines the metrics. The primary safety metrics are intrusion rate, CVaR$_{0.9}$ hazard, CVaR$_{0.9}$ clearance, worst-5\% clearance and minimum clearance. The mission metrics are success, safe success, path length, energy, arrival time and smoothness. Correction events count sustained lateral or climb manoeuvres with a minimum duration and a refractory gap, which avoids counting sensor noise; the detection threshold is a command onset or reversal that persists for at least two control steps with a refractory gap of three steps.
+
+The episode-level CVaR$_{0.9}$ hazard is the mean of the worst 10\% of the per-step hazard severities in an episode. The CVaR$_{0.9}$ clearance is the mean of the smallest 10\% of the clearance values. These are episode-level tail statistics, not the CVaR of the return distribution. The distinction is important: the training-time CVaR term in Section~\ref{sec:method} is a causal running estimate of the per-step hazard tail, whereas the evaluation CVaR is computed after the episode.
+
+\begin{table*}[t]
+\centering
+\caption{Metric definitions.}
+\label{tab:metrics}
+\small
+\begin{tabular}{p{2.9cm}p{9.5cm}}
+\toprule
+Metric & Definition \\
+\midrule
+Success & Arrival within 0.60 km horizontal and 0.15 km vertical, inside the 450--850 s window, no crash \\
+Safe success & Success with no step above 0.8 hazard severity \\
+Intrusion rate & Fraction of control steps with hazard severity $>0.5$ \\
+Minimum clearance & Minimum signed distance to hazard-cell ellipsoids (negative inside) \\
+CVaR$_{0.9}$ hazard & Mean of the worst 10\% per-step hazard severities in an episode \\
+CVaR$_{0.9}$ clearance & Mean of the smallest 10\% clearance values (tail net distance) \\
+Worst-5\% clearance & Mean of the smallest 5\% clearance values \\
+Path length & Integrated ground-track length \\
+Energy & Battery energy consumed (Wh) \\
+Arrival time & Time at first arrival (successful episodes only; failed episodes excluded) \\
+Smoothness & RMS jerk from finite differences and mean curvature \\
+Correction events & Significant lateral/climb command onsets or reversals \\
+Window retention & Fraction of missions arriving inside the time window \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Statistical protocol}
+
+We report the mean and standard deviation of per-seed means. For a given metric, the reference is HAC-PPO and the family is every non-reference method in the table. We use paired Wilcoxon signed-rank tests with the zero-difference split method and Holm correction within each metric. The main table therefore has eight comparisons per metric and five safety metrics, i.e., 40 safety comparisons. The ablation table has eight variants and four pre-specified metrics (success, intrusion, CVaR hazard and worst-5\% clearance), i.e., 32 comparisons. The OOD, robustness and real-time tables are descriptive; they use five seeds and are not powered for formal significance claims.
+
+Three reporting rules follow. First, a non-significant difference is not interpreted as equivalence. Second, effect sizes (Cohen's $d_z$ on paired per-seed means) and raw per-episode data accompany the $p$ values. Third, the family is not reduced after the fact; if a comparison becomes non-significant when the family is enlarged, the enlarged-family result is reported, even when it removes a favourable result.
+
+\subsection{Reproducibility artefacts}
+
+The benchmark releases per-episode CSV files for all experiments together with the LaTeX tables and figure scripts. The main comparison contains 900 episodes; each row records the scenario, seed, method, metrics, shield intervention rate and scenario summary. Configurations, seeds, splits and hyperparameters are in Table~\ref{tab:hyper} and the supplementary configuration file. The artefacts are provided with the submission and are available from the authors on request; there is no public repository URL. The code and frozen result artefacts correspond to git commit \emph{213e206}. The typeset tables in \emph{manuscript/tables} and the generated tables in \emph{outputs/tables} contain identical numeric entries and differ only in layout, captions and footnotes. No result in this paper depends on a private dataset.
+
+\section{Method: HAC-PPO and the Safety Shield}
+\label{sec:method}
+
+\subsection{Constrained PPO with a per-step average cost}
+
+Let $\pi_\theta$ be a stochastic policy, $r_t$ the reward and $c_t$ the hazard cost. The problem is a CMDP \cite{Altman1999} with a per-step average cost constraint:
+\begin{equation}
+\max_{\pi_\theta}\; J_r(\pi_\theta)=\E_{\pi_\theta}\!\left[\sum_{t=0}^{T}\gamma^t r_t\right]
+\quad\text{s.t.}\quad
+\bar J_c(\pi_\theta)=\frac{1}{T}\E_{\pi_\theta}\!\left[\sum_{t=0}^{T-1} c_t\right]\le d,
+\label{eq:cmdp}
+\end{equation}
+with $\gamma=0.99$ and $d=0.015$. The cost is the binary intrusion indicator
+\begin{equation}
+c_t=\mathbf{1}\left[h(\mathbf{x}_t)>0.5\right],
+\label{eq:cost}
+\end{equation}
+so $\bar J_c$ is the expected intrusion rate and $d=0.015$ is a 1.5\% per-step budget. This definition matches the evaluation intrusion metric exactly. It also means that the constraint is on the \emph{mean} intrusion rate, not on the tail; tail behaviour is handled separately by reward shaping.
+
+The Lagrangian is
+\begin{equation}
+\mathcal{L}(\theta,\lambda)=J_r(\pi_\theta)-\lambda\left(\bar J_c(\pi_\theta)-d\right),\qquad \lambda\ge0,
+\label{eq:lagrangian}
+\end{equation}
+and the policy gradient uses separate reward and cost advantages,
+\begin{equation}
+\nabla_\theta \mathcal{L}=\E\!\left[\nabla_\theta\log\pi_\theta(\mathbf{a}_t\mid\mathbf{o}_t)\left(A^{r}_t-\lambda A^{c}_t\right)\right],
+\label{eq:pg}
+\end{equation}
+where $A^r_t$ and $A^c_t$ are generalized advantage estimates for reward and cost. The multiplier is updated by dual ascent on the empirical mean cost:
+\begin{equation}
+\lambda\leftarrow\mathrm{clip}\!\left(\lambda+\eta_\lambda\left(\hat{\bar c}-d\right),0,\lambda_{\max}\right),
+\label{eq:dual}
+\end{equation}
+with $\eta_\lambda=0.25$, initial $\lambda=0.5$ and cap $\lambda_{\max}=2.0$. The cap prevents the over-conservative collapse observed in early runs when the multiplier grew without bound. Both advantage streams are scaled by 0.1 for numerical conditioning; because both are scaled equally, the relative weighting by $\lambda$ is unchanged. The policy objective is the clipped surrogate of PPO \cite{Schulman2017}, with clip ratio 0.2, four epochs, minibatch 1024 and GAE parameter 0.95.
+
+The multiplier is not guaranteed to converge in this finite-budget setting, and it does not. In the ten main seeds the mean final multiplier is 1.954, close to the cap, and the mean final training cost is about 0.094, far above $d=0.015$. The deployed intrusion rate is 0.035, also above the budget. We therefore report the empirical intrusion rate and do not claim constraint satisfaction. This is a central negative result, not a footnote: the constrained formulation did not enforce its own budget at the tested scale.
+
+\subsection{Reward, tail shaping and double shaping}
+
+The reward balances mission progress against exposure and effort. It contains $+1.2$ per normalised route-progress step and $+1.0$ per normalised goal-progress step; $-3.0\,h_t$ for current hazard severity; $-0.8\,(\max h_{\mathrm{ring1:2}})^2$ for hazard in the two nearest forward rings; $-0.5\,[0.8-d_{\mathrm{clear}}]_+/0.8$ for geometric clearance below 0.8 km; $-0.8$ per Wh; $-0.8\|\mathbf{a}_t-\mathbf{a}_{t-1}\|^2$ for command changes; $-0.08\|\mathbf{a}_t\|^2$ for control effort; $-0.15$ and $-0.20$ for squared lateral and vertical corridor violations; and $-0.01$ per step. Terminal terms are $+60$ for success, $+20$ for window compliance, $-50$ for a crash, $+5$ for early arrival and $-10$ for arriving after the window.
+
+The reward also contains a causal CVaR tail-shaping term:
+\begin{equation}
+r_t\leftarrow r_t-\beta\left[\tilde{c}_{\alpha,t}-b\right]_+,
+\qquad
+\tilde{c}_{\alpha,t}=\frac{1}{|\mathcal{T}_t|}\sum_{i\in\mathcal{T}_t}h(\mathbf{x}_i),
+\label{eq:cvar_shaping}
+\end{equation}
+where $\mathcal{T}_t$ is the set of the worst $\lceil(1-\alpha)t\rceil$ per-step hazard values observed so far in the episode, $\alpha=0.9$, $\beta=0.5$ and $b=0.50$. The tail term is causal: it uses only past costs, so it can be computed online. It is an empirical running estimate of the tail mean, not the exact CVaR of the episode return. The evaluation, in contrast, reports the exact episode-level CVaR$_{0.9}$ hazard and the worst-5\% clearance.
+
+The CVaR of a random variable $Z$ at level $\alpha$ is
+\begin{equation}
+\cvar_\alpha(Z)=\min_{\nu\in\R}\left\{\nu+\frac{1}{1-\alpha}\E\left[(Z-\nu)_+\right]\right\},
+\label{eq:cvar}
+\end{equation}
+which is the Rockafellar--Uryasev representation \cite{Rockafellar2000}. For $\alpha=0.9$, it is the mean of the worst 10\% of the per-step hazard values in an episode. A mean-cost constraint can be satisfied while a small number of steps have very high hazard; the CVaR term makes that tail explicit \cite{Chow2017,Zhang2025}. The ablation labelled \emph{no\_cvar} sets $\beta=0$ and therefore removes the tail shaping.
+
+We state the double shaping explicitly. The reward already contains dense hazard penalties ($-3.0h_t$, the lookahead term and the clearance barrier), and the cost channel adds an adaptive constraint-oriented signal on top. HAC-PPO therefore does not ``remove'' hazard from the reward relative to ordinary PPO; it adds a Lagrangian cost channel and a tail-shaping term to an already hazard-penalised reward. This weakens any clean reward--cost separation and means that $\lambda$ is not the only safety knob. It also offers a plausible explanation for the null result: if the dense penalties already saturate the policy's hazard avoidance, the additional constraint channel has little room to change behaviour.
+
+\subsection{Safety projection layer}
+\label{sec:shield}
+
+The safety layer receives the delayed onboard scan, the current state, the nominal policy action and a short rollout model. It evaluates the nominal action plus 17 perturbations in heading, climb and speed. The perturbation set is
+\begin{equation}
+\begin{aligned}
+\mathcal{D}=\{&(\pm0.45,0,0),(0,\pm0.45,0),(0,0,\pm0.45),\\
+&(\pm0.80,0.55,0),(\pm0.80,-0.35,0),(\pm0.80,0,0.45),\\
+&(\pm1.0,0.60,0),(0,0.80,-0.40),(\pm0.60,-0.80,0)\},
+\end{aligned}
+\label{eq:deltas}
+\end{equation}
+where the first component is heading, the second climb and the third speed. The nominal action is the eighteenth candidate. For each candidate $\mathbf{a}$, a three-step rollout of the reduced-order model produces predicted positions $\mathbf{x}_k$ and predicted terrain clearance $d_{\mathrm{terrain}}$. The sensed hazard is inflated by 1.8 to compensate for sparse sensing, and the risk is
+\begin{equation}
+\begin{split}
+R(\mathbf{s},\mathbf{a})={}&\max\left(\max_k \tilde h(\mathbf{x}_k),\;0.65\,\frac{1}{K}\sum_k \tilde h(\mathbf{x}_k)\right)\\
+&+\mathbb{I}\left[d_{\mathrm{terrain}}<h_{\min}\right]\left(10+10\left(h_{\min}-d_{\mathrm{terrain}}\right)\right),
+\end{split}
+\label{eq:risk}
+\end{equation}
+with $\tilde h=\mathrm{clip}(1.8\,h_{\mathrm{scan}},0,1)$, risk threshold $\epsilon=0.20$, horizon $K=3$ and terrain margin $h_{\min}=0.12$ km. The safe set is
+\begin{equation}
+\mathcal{A}_{\mathrm{safe}}(\mathbf{s})=\left\{\mathbf{a}\in\mathcal{A}:R(\mathbf{s},\mathbf{a})\le\epsilon,\;d_{\mathrm{terrain}}(\mathbf{s}^{+})\ge h_{\min}\right\}.
+\label{eq:safeset}
+\end{equation}
+If the nominal action is feasible, it is returned unchanged. Otherwise the projection selects
+\begin{equation}
+\mathbf{a}^{\mathrm{safe}}=\argmin_{\mathbf{a}\in\mathcal{A}_{\mathrm{safe}}}\left[0.5\left\|\mathbf{a}-\mathbf{a}^{\pi}\right\|_2^2-0.05\,\mathrm{progress}(\mathbf{a})\right],
+\label{eq:projection}
+\end{equation}
+where progress is the predicted displacement toward the goal in km. The progress term is a tie-breaker among feasible candidates; it is not a substitute for the risk constraint. If the safe set is empty, the layer returns the candidate minimising
+\begin{equation}
+R(\mathbf{s},\mathbf{a})+0.02\left\|\mathbf{a}-\mathbf{a}^{\pi}\right\|_2^2-0.01\,\mathrm{progress}(\mathbf{a}),
+\label{eq:fallback}
+\end{equation}
+i.e., the lowest-risk candidate with a small preference for proximity and progress. The candidate set, rollout model and scan are all onboard; no global field is used.
+
+The terminal recovery layer is part of the shared platform layer, not of HAC-PPO (Section~\ref{sec:platform}). It is worth emphasising because it is responsible for much of the terminal behaviour: within 4.0 km of the goal and after 330 s, the residual is scaled by 0.10 and the nominal pure-pursuit law takes over. This prevents late-arrival oscillations and terminal orbiting, which were a major failure mode in early runs. Because it is shared by every method, it cannot explain a difference between HAC-PPO and the shield baselines, but it can compress all methods toward similar terminal trajectories.
+
+\subsection{Lightweight hazard predictor}
+
+The policy receives the last five forward-sensor tensors, each of size $8\times3\times9$. A small gated recurrent network encodes each frame with a 216--64--48 MLP, runs a 48-unit GRU over the five frames, and predicts the 108 hazard values of the next frame ($4\times3\times9$ rings). The predictor has 38,764 parameters and about 0.11 M MACs. It is pre-trained by supervised regression on 600 random-action rollouts from the training distribution for 300 updates, and then frozen. Freezing keeps the actor input stable during policy optimisation; the cost is that the predictor does not adapt online. The predictor is motivated by the success of gated recurrent models on sequence prediction \cite{Hochreiter1997}, but it is deliberately small enough to share the edge budget with the policy. We did not benchmark its accuracy on held-out hazard rings, and this is a reproducibility gap; the predictor is treated as an input feature, not as a validated forecasting contribution.
+
+\subsection{Domain randomisation and curriculum}
+
+During training, each episode samples multipliers for cloud-cell count $\times U(0.75,1.4)$ (clipped to 3--14 cells), cell radius $\times U(0.7,1.5)$, LWC median $\times U(0.6,1.8)$, EDR median $\times U(0.7,1.6)$, shear exponent $\times U(0.7,1.6)$, shear direction gain $\times U(0.7,1.8)$, gust amplitude $\times U(0.5,2.0)$ and sensor-noise scale $\times U(0.5,2.0)$. This follows the domain-randomisation idea of training over a distribution of simulated conditions rather than a single nominal condition \cite{Tobin2017}. Evaluation always returns to the nominal distribution or to one of the three fixed OOD distributions. Domain randomisation therefore changes training coverage only; it does not change the evaluation protocol.
+
+A hazard curriculum is used for the first 60\% of training: the number of on-route hazardous cells is scaled to 35--100\%, and the LWC/EDR medians to 65--100\%. After that, the full training distribution is restored. The curriculum is a training aid and is not part of the deployed controller. It explains why the early quick-evaluation success rate is high (Figure~\ref{fig:training}): the first part of training sees a thinned hazard field.
+
+\subsection{Policy architecture and smoothness}
+
+The weather encoder is a two-layer $3\times3$ convolutional network (8$\to$16$\to$32 channels) followed by global average pooling, producing a 32-dimensional embedding. The 27-dimensional state is embedded by a 64-unit layer. The weather embedding, state embedding and 108-dimensional forecast are concatenated and passed through a 256--256 MLP with separate actor-mean, value and cost-value heads. The policy has 127,160 parameters and about 0.28 M MACs; including the predictor, the full pipeline has 165,924 parameters and about 0.38 M MACs. The architecture is intentionally small; a larger network would not fit the spirit of an onboard module.
+
+Smoothness is encouraged in two ways. The reward penalises action changes, and a mean-smoothing loss
+\begin{equation}
+\mathcal{L}_{\mathrm{smooth}}=\E\left[\left\|\mu_\theta(\mathbf{o}_t)-\mu_\theta(\mathbf{o}_{t-1})\right\|_2^2\right]
+\label{eq:smooth}
+\end{equation}
+is added with coefficient 0.25. The executed command is also rate-limited to 0.50 per step by the platform layer. These mechanisms bound the command increment but do not guarantee a low jerk: jerk depends on how the command increment interacts with actuator lag and wind. The main comparison shows that HAC-PPO has a slightly higher RMS jerk than PPO and the shield baselines (1.389 vs.\ 1.347--1.356 m s$^{-3}$), so we do not claim a smoothness advantage.
+
+\subsection{What the analysis does and does not guarantee}
+\label{sec:analysis}
+
+Three limited arguments can be made, and no more.
+
+\emph{Minimal intervention.} If the nominal action is feasible, the projection returns it unchanged. The layer therefore does not alter the policy outside the unsafe region. When the nominal action is infeasible, the layer returns the feasible candidate closest to it (plus a small progress tie-breaker) within the finite candidate set. This is a discrete approximation to a minimal-intervention filter.
+
+\emph{Conditional one-step feasibility.} Suppose the predicted one-step model has bounded error $\|\hat{f}-f\|\le\delta$ and the hazard function is $L_h$-Lipschitz. If the projected action satisfies the predicted risk bound $R(\mathbf{s},\mathbf{a})\le\epsilon$, then the true one-step risk satisfies
+\begin{equation}
+R_{\mathrm{true}}(\mathbf{s},\mathbf{a})\le\epsilon+L_h\delta.
+\label{eq:bound}
+\end{equation}
+This is a standard Lipschitz perturbation argument, not a certificate. The terrain constraint is evaluated on the predicted state and the onboard digital elevation model; it inherits the same model error. The bound is only as good as $\delta$, which is not measured here.
+
+\emph{Bounded command rate.} The rate limiter enforces $\|\mathbf{a}^{\mathrm{cmd}}_t-\mathbf{a}^{\mathrm{cmd}}_{t-1}\|_\infty\le0.50$. Under Lipschitz dynamics, this bounds the change in the commanded turn, climb and speed and therefore bounds the higher-order finite differences of the trajectory up to a constant that depends on the control period and actuator lag. This is bounded smoothness, not zero jerk. The empirical jerk values confirm that the bound is not tight.
+
+\emph{What is not guaranteed.} The shield only constrains \emph{sensed} risk. Cells outside the forward sensor footprint, or cells lost to dropout, are treated as hazard-free. This optimistic assumption is necessary for a purely onboard system with a short-range sensor, but it means that the method provides empirical risk reduction, not a hard safety guarantee. The CMDP constraint is also empirical: dual ascent with a capped multiplier and a finite training budget does not certify constraint satisfaction. The paper therefore reports intrusion rates and tail metrics rather than claiming zero violations.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Training protocol}
+
+The simulator is implemented in Python 3.10 with NumPy, SciPy, pandas, Matplotlib and PyTorch 1.12 on CPU. The control period is 1.0 s and the integration step is 0.25 s. Training uses eight parallel environments, 79,872 environment steps per variant, PPO with four epochs, minibatch 1024, discount 0.99, GAE 0.95, learning rate $3\times10^{-4}$, entropy coefficient 0.001 and gradient-norm clipping 0.5. The main methods use ten seeds (101, 202, 303, 404, 505, 606, 707, 808, 909, 1010); the ablation, OOD, robustness and real-time experiments use five seeds (101, 202, 303, 404, 505). Table~\ref{tab:hyper} lists the training and deployment hyperparameters.
+
+The budget is deliberately stated as 79,872 steps in every claim. It is small for PPO, and the training curves in Figure~\ref{fig:training} are still changing at the end of training. We therefore cannot exclude under-training as an explanation for the null result; Section~\ref{sec:threats} treats this as the first internal-validity threat. We do not extrapolate the negative result beyond this budget.
+
+\begin{table}[t]
+\centering
+\caption{Training and edge-deployment hyperparameters.}
+\label{tab:hyper}
+\small
+\begin{tabular}{p{4.5cm}p{8.0cm}}
+\toprule
+Item & Value \\
+\midrule
+Control period / integration step & 1.0 s / 0.25 s \\
+Action delay / sensor delay & 1 step / 1 step \\
+Policy & 2-layer MLP (256, 256) + CNN weather encoder + GRU forecast \\
+Parameters / MACs & 127.2 k policy (with forecast input) + 38.8 k forecast = 165.9 k / 0.28 M + 0.11 M = 0.38 M \\
+CVaR / predictor / DR & $\alpha=0.9$, coef 0.5, budget 0.50 / GRU(48), 5 frames / split-mixed \\
+Discount / GAE & 0.99 / 0.95 \\
+PPO clip / epochs / minibatch & 0.2 / 4 / 1024 \\
+Learning rate / entropy & $3\times10^{-4}$ / 0.001 \\
+CMDP cost / $d$ / $\lambda$ step & $\mathbf{1}[h>0.5]$ (intrusion) / 0.015 per step / 0.25 (cap 2.0) \\
+Smoothness coefficient & 0.25 \\
+Command-rate limit / speed floor & 0.50 / 0.70 per step \\
+Hazard shield / horizon & inflation 1.8, threshold 0.20, 3 steps \\
+Training steps / seeds & 80 k (79,872) / 10 (main), 5 (ablations) \\
+Scenario seeds & test/val/OOD/rob/real-time offsets 0/555/111/222/333/444/777 \\
+Policy seeds & 101--1010 (10 main), 101--505 (ablations, OOD, robustness, real-time) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation sets and stress tests}
+
+The evaluations are: (i) the main in-distribution comparison, ten seeds $\times$ ten episodes; (ii) the ablation, five seeds $\times$ ten episodes; (iii) OOD generalisation, five seeds $\times$ eight episodes per split; (iv) robustness, five seeds $\times$ four episodes per level on three axes (sensor noise, wind/gust scaling, injected inference delay); and (v) the real-time stress test, five seeds $\times$ one episode per condition at 5, 10 and 20 Hz with 0, 100 and 200 ms injected latency. The real-time test is coarse; it is intended to detect gross infeasibility, not to estimate small performance differences.
+
+\subsection{Implementation and compute}
+
+All neural-network training and inference run on the host CPU. The machine used for latency measurement is an Intel i9-13900K, single thread. No GPU training is claimed, and no Jetson-class edge device is used. The measured latency is therefore a host-CPU characterisation, not an edge-hardware measurement. The 3$\times$ edge scaling mentioned in the results is an explicit conservative assumption, not data.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Training behaviour and quick evaluation}
+\label{sec:training}
+
+Figure~\ref{fig:training} shows success, intrusion, minimum clearance and raw episode return against environment steps for HAC-PPO, PPO, PPO+shield and three ablation variants. The shaded bands are 95\% confidence intervals over seeds. The curves do not plateau at 80k steps: success is still fluctuating and intrusion is still changing at the end of training. This is the clearest warning against over-interpreting the null result as evidence that the mechanisms are ineffective; the more conservative reading is that 80k steps are insufficient to separate small effects.
+
+The figure also shows why the early quick-evaluation success is high. The curriculum initially thins the hazard field, so the task is easier; the success rate falls as the full hazard distribution is restored. The quick evaluation uses three seeds and one episode per variant, and its numbers are not comparable to the 100-scenario main evaluation. For example, the quick evaluation gives HAC-PPO 0.900 success and 0.056 intrusion, PPO 0.910/0.088, and PPO+shield 0.950/0.073. These are convergence checks, not formal results, and we do not use them for any significance claim.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_training_convergence.png}
+\caption{Training convergence over 80k environment steps (mean and 95\% confidence interval over seeds). The panels show success rate, hazard intrusion rate, minimum clearance and raw episode return. Curves are still changing at the end of training, so the null result in the main comparison cannot be separated from under-training. The early high success rate reflects the thinned-hazard curriculum, not a deployment result.}
+\label{fig:training}
+\end{figure}
+
+\subsection{Main paired comparison}
+\label{sec:main}
+
+Table~\ref{tab:main} and Figure~\ref{fig:main} report the main comparison on 100 paired in-distribution scenarios. HAC-PPO reaches a success rate of $0.910\pm0.120$, a safe-success rate of 0.800, an intrusion rate of $0.035\pm0.028$, a CVaR$_{0.9}$ hazard of $0.336\pm0.134$, a CVaR$_{0.9}$ clearance of $0.448\pm0.223$ km, a worst-5\% clearance of $0.406\pm0.220$ km, a minimum clearance of $0.376\pm0.215$ km and an energy consumption of $81.2\pm11.1$ Wh.
+
+PPO with the same shield reaches $0.900\pm0.125$ success, 0.840 safe success, $0.024\pm0.012$ intrusion, $0.307\pm0.053$ CVaR hazard, $0.604\pm0.137$ km CVaR clearance, $0.564\pm0.143$ km worst-5\% clearance, $0.536\pm0.147$ km minimum clearance and $88.5\pm7.2$ Wh. PPO with the same shield and forecast reaches $0.880\pm0.092$ success, 0.800 safe success, $0.026\pm0.015$ intrusion, $0.288\pm0.057$ CVaR hazard, $0.642\pm0.154$ km CVaR clearance, $0.597\pm0.157$ km worst-5\% clearance and $0.561\pm0.157$ km minimum clearance. Ordinary PPO reaches $0.880\pm0.114$ success, 0.830 safe success, $0.027\pm0.014$ intrusion, $0.319\pm0.054$ CVaR hazard, $0.586\pm0.133$ km worst-5\% clearance and $0.553\pm0.138$ km minimum clearance.
+
+The pattern is consistent and unfavourable to the additional machinery. HAC-PPO has a success point estimate 0.010 above PPO+shield, but its intrusion is 0.011 higher, its CVaR hazard is 0.029 higher, its worst-5\% clearance is 0.158 km smaller and its minimum clearance is 0.160 km smaller. None of these differences is significant after Holm correction: success $p=1.000$, intrusion $p=1.000$, CVaR $p=1.000$ and worst-5\% clearance $p=0.504$. The raw paired $p$ values are 0.711, 0.193, 0.492 and 0.106, respectively; the paired effect size for worst-5\% clearance is $d_z=-0.62$, i.e., the point estimate is worse for HAC-PPO with a moderate effect size. Against PPO+shield+forecast, the corrected $p$ values are 1.000, 1.000, 1.000 and 0.504. We therefore cannot claim that the algorithmic mechanisms improve safety over the shield, and we do not claim that the small success difference is real.
+
+The planner comparison is more nuanced. APF reaches 0.980 success, DWA 0.940, A* 0.960, RRT* 0.970 and MPC 0.970, all above HAC-PPO's 0.910. Their intrusion rates are higher (APF 0.066, DWA 0.044, A* 0.044, RRT* 0.037, MPC 0.069), and their minimum clearances are smaller (APF 0.166 km, DWA 0.230 km, A* 0.313 km, RRT* 0.279 km, MPC 0.124 km). HAC-PPO therefore sits between the planners and the shield-family policies: it completes fewer missions than the planners but exposes the vehicle less, while it completes more missions than the shield-family in point estimate but exposes the vehicle more. None of the safety differences against the planners survives Holm correction: against MPC, the adjusted $p$ values are 0.078 (intrusion), 0.156 (CVaR) and 0.219 (worst-5\%); against RRT*, the adjusted success $p$ is 0.530 and the safety comparisons are non-significant.
+
+Across the five safety metrics and eight non-reference methods, 0 of 40 comparisons reach $p<0.05$ after Holm correction, with a minimum adjusted $p=0.078$ (HAC-PPO vs.\ MPC, intrusion). Jerk and correction counts are not part of this family, and we make no significance claim about them. A descriptive paired test between ordinary PPO and PPO+shield gives raw $p=0.492$ (intrusion), $p=0.557$ (CVaR) and $p=0.625$ (worst-5\% clearance), with $|d_z|\le0.36$; the shield's marginal outcome benefit is not resolved at $n=10$. We therefore also do not claim that the shield ``does most of the safety work''. The data support a weaker statement: the shield-family policies have the best in-distribution safety point estimates, and the algorithmic additions do not improve on them.
+
+\begin{table*}[t]
+\centering
+\caption{Main comparison on the in-distribution test set (10 seeds $\times$ 10 episodes).}
+\label{tab:main}
+\footnotesize
+\textbf{(a) Mission metrics}\\[1pt]
+\begin{tabular}{lcccc}
+\toprule
+Method & Success rate & Safe success rate & Path length (km) & Energy (Wh) \\
+\midrule
+HAC-PPO & 0.910 $\pm$ 0.120 & 0.800 $\pm$ 0.115 & 17.310 $\pm$ 1.665 & 81.218 $\pm$ 11.148 \\
+PPO & 0.880 $\pm$ 0.114 & 0.830 $\pm$ 0.125 & 18.735 $\pm$ 0.901 & 90.334 $\pm$ 4.731 \\
+PPO + shield & 0.900 $\pm$ 0.125 & 0.840 $\pm$ 0.126 & 18.457 $\pm$ 1.189 & 88.494 $\pm$ 7.234 \\
+PPO + shield + forecast & 0.880 $\pm$ 0.092 & 0.800 $\pm$ 0.082 & 18.949 $\pm$ 1.166 & 91.769 $\pm$ 3.834 \\
+APF & 0.980 $\pm$ 0.042 & 0.760 $\pm$ 0.143 & 15.847 $\pm$ 0.451 & 75.827 $\pm$ 4.056 \\
+DWA/VO & 0.940 $\pm$ 0.070 & 0.760 $\pm$ 0.151 & 17.039 $\pm$ 0.464 & 81.355 $\pm$ 5.513 \\
+A* & 0.960 $\pm$ 0.052 & 0.800 $\pm$ 0.125 & 17.060 $\pm$ 0.523 & 89.372 $\pm$ 4.684 \\
+RRT* & 0.970 $\pm$ 0.048 & 0.850 $\pm$ 0.118 & 16.207 $\pm$ 0.455 & 83.338 $\pm$ 4.253 \\
+MPC & 0.970 $\pm$ 0.048 & 0.750 $\pm$ 0.127 & 16.011 $\pm$ 0.444 & 74.531 $\pm$ 3.611 \\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\textbf{(b) Safety metrics}\\[1pt]
+\fontsize{6}{7}\selectfont\setlength{\tabcolsep}{1pt}
+\begin{tabular}{lccccc}
+\toprule
+Method & Intrusion & CVaR$_{0.9}$ haz. & CVaR$_{0.9}$ clear. (km) & Worst-5\% clear. (km) & Min. clear. (km) \\
+\midrule
+HAC-PPO & 0.035 $\pm$ 0.028 & 0.336 $\pm$ 0.134 & 0.448 $\pm$ 0.223 & 0.406 $\pm$ 0.220 & 0.376 $\pm$ 0.215 \\
+PPO & 0.027 $\pm$ 0.014 & 0.319 $\pm$ 0.054 & 0.626 $\pm$ 0.126 & 0.586 $\pm$ 0.133 & 0.553 $\pm$ 0.138 \\
+PPO + shield & 0.024 $\pm$ 0.012 & 0.307 $\pm$ 0.053 & 0.604 $\pm$ 0.137 & 0.564 $\pm$ 0.143 & 0.536 $\pm$ 0.147 \\
+PPO + shield + forecast & 0.026 $\pm$ 0.015 & 0.288 $\pm$ 0.057 & 0.642 $\pm$ 0.154 & 0.597 $\pm$ 0.157 & 0.561 $\pm$ 0.157 \\
+APF & 0.066 $\pm$ 0.026 & 0.462 $\pm$ 0.079 & 0.230 $\pm$ 0.073 & 0.188 $\pm$ 0.079 & 0.166 $\pm$ 0.080 \\
+DWA/VO & 0.044 $\pm$ 0.029 & 0.382 $\pm$ 0.107 & 0.307 $\pm$ 0.141 & 0.257 $\pm$ 0.144 & 0.230 $\pm$ 0.145 \\
+A* & 0.044 $\pm$ 0.020 & 0.353 $\pm$ 0.051 & 0.389 $\pm$ 0.091 & 0.344 $\pm$ 0.096 & 0.313 $\pm$ 0.098 \\
+RRT* & 0.037 $\pm$ 0.020 & 0.369 $\pm$ 0.055 & 0.336 $\pm$ 0.093 & 0.300 $\pm$ 0.096 & 0.279 $\pm$ 0.095 \\
+MPC & 0.069 $\pm$ 0.022 & 0.478 $\pm$ 0.062 & 0.194 $\pm$ 0.078 & 0.147 $\pm$ 0.084 & 0.124 $\pm$ 0.088 \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\parbox{0.95\textwidth}{\footnotesize Mean $\pm$ standard deviation over per-seed means (10 seeds $\times$ 10 episodes). No method--metric comparison in the five safety metrics survives Holm correction with the family set to all 8 non-reference methods (0 of 40, minimum adjusted $p=0.078$); differences are therefore reported in the text as directional only. Jerk and correction-count differences are not safety metrics and are not shown here.}
+\end{table*}
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_main_comparison.png}
+\caption{Main comparison on the in-distribution test set (10 seeds $\times$ 10 episodes; bars are means over per-seed means, whiskers are standard deviations). Panels: success rate, hazard intrusion rate, CVaR$_{0.9}$ hazard, CVaR$_{0.9}$ clearance, worst-5\% clearance and energy. The shield-family policies have the best safety point estimates; HAC-PPO has a slightly higher success point estimate but higher intrusion and lower tail clearance than PPO+shield and PPO+shield+forecast. No safety difference survives Holm correction.}
+\label{fig:main}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_pareto.png}
+\caption{Pareto views of the main comparison. Left: success rate versus energy. Right: success rate versus RMS jerk. The planners occupy high-success regions but are not uniformly better on energy or smoothness; the shield-family policies occupy the high-clearance region. The figure is descriptive and carries no significance claim.}
+\label{fig:pareto}
+\end{figure}
+
+\subsection{Ablation}
+\label{sec:ablation}
+
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} report the ablation on five seeds $\times$ ten episodes. The full model reaches 0.940 success, 0.033 intrusion, 0.347 CVaR hazard and 0.428 km worst-5\% clearance. Removing the safety layer reduces success to 0.800 but leaves intrusion essentially unchanged (0.036) and improves the tail point estimates (CVaR 0.321, worst-5\% 0.587 km). Removing CVaR gives 0.860/0.028/0.316/0.523; removing the forecast gives 0.940/0.018/0.283/0.589; removing domain randomisation gives 0.900/0.033/0.288/0.569; removing the weather encoder gives 0.880/0.016/0.276/0.640; removing the Lagrangian gives 0.900/0.020/0.297/0.598; removing smoothness gives 0.920/0.023/0.265/0.581; and the small model gives 0.880/0.026/0.290/0.603.
+
+The full model does not dominate its ablations on any safety metric. Several ablations have lower intrusion (no weather encoder 0.016, no forecast 0.018, no Lagrangian 0.020, no smoothness 0.023, small 0.026, no CVaR 0.028) and lower CVaR hazard than the full model. The full model has the lowest worst-5\% clearance of all variants, and its intrusion is higher than every ablation except the no-safety variant. None of the 32 comparisons reaches $p<0.05$ after Holm correction; the minimum adjusted $p$ is 0.50. We therefore do not identify a component that provides a measurable safety benefit at this scale.
+
+The no-safety result deserves a careful caveat. Removing the shield lowers success substantially, but it does not worsen the safety point estimates and even improves the tail. A plausible explanation is truncation: unsuccessful episodes end earlier, before the hazard-dense terminal segment, so their episode-level exposure is lower. This is a survivorship/truncation confound, and the current logs do not allow us to decompose it. We report the pattern rather than interpreting it as evidence that the shield is useless or harmful. The correct conclusion is that the ablation does not isolate a safety benefit for any component, including the shield.
+
+\begin{table*}[t]
+\centering
+\caption{Ablation study (5 seeds $\times$ 10 episodes).}
+\label{tab:ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Method & Success rate & Hazard intrusion rate & CVaR$_{0.9}$ hazard & Worst-5\% clearance (km) & RMS jerk (m/s$^3$) & Energy (Wh) \\
+\midrule
+HAC-PPO & 0.940 $\pm$ 0.055 & 0.033 $\pm$ 0.016 & 0.347 $\pm$ 0.053 & 0.428 $\pm$ 0.162 & 1.400 $\pm$ 0.039 & 78.386 $\pm$ 11.784 \\
+w/o safety & 0.800 $\pm$ 0.235 & 0.036 $\pm$ 0.023 & 0.321 $\pm$ 0.080 & 0.587 $\pm$ 0.211 & 1.320 $\pm$ 0.064 & 83.458 $\pm$ 10.373 \\
+w/o smooth & 0.920 $\pm$ 0.045 & 0.023 $\pm$ 0.018 & 0.265 $\pm$ 0.066 & 0.581 $\pm$ 0.151 & 1.395 $\pm$ 0.050 & 82.761 $\pm$ 9.223 \\
+w/o weather enc. & 0.880 $\pm$ 0.045 & 0.016 $\pm$ 0.012 & 0.276 $\pm$ 0.063 & 0.640 $\pm$ 0.169 & 1.387 $\pm$ 0.055 & 88.672 $\pm$ 8.230 \\
+w/o Lagrangian & 0.900 $\pm$ 0.071 & 0.020 $\pm$ 0.013 & 0.297 $\pm$ 0.043 & 0.598 $\pm$ 0.151 & 1.374 $\pm$ 0.020 & 84.215 $\pm$ 8.181 \\
+HAC-PPO-small & 0.880 $\pm$ 0.045 & 0.026 $\pm$ 0.017 & 0.290 $\pm$ 0.028 & 0.603 $\pm$ 0.080 & 1.362 $\pm$ 0.048 & 87.407 $\pm$ 7.658 \\
+w/o CVaR & 0.860 $\pm$ 0.055 & 0.028 $\pm$ 0.022 & 0.316 $\pm$ 0.095 & 0.523 $\pm$ 0.243 & 1.347 $\pm$ 0.041 & 81.821 $\pm$ 8.064 \\
+w/o forecast & 0.940 $\pm$ 0.055 & 0.018 $\pm$ 0.016 & 0.283 $\pm$ 0.049 & 0.589 $\pm$ 0.127 & 1.362 $\pm$ 0.070 & 86.233 $\pm$ 7.319 \\
+w/o domain rand. & 0.900 $\pm$ 0.071 & 0.033 $\pm$ 0.013 & 0.288 $\pm$ 0.055 & 0.569 $\pm$ 0.203 & 1.347 $\pm$ 0.030 & 85.257 $\pm$ 6.585 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{0.95\textwidth}{\footnotesize Mean $\pm$ standard deviation over per-seed means (5 seeds $\times$ 10 episodes). The 32 comparisons are four pre-specified metrics (success, intrusion, CVaR hazard and worst-5\% clearance) across eight variants. No ablation--metric comparison survives Holm correction with the family set to all 8 non-reference variants (0 of 32, minimum adjusted $p=0.50$); differences are reported in the text as directional only.}
+\end{table*}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_ablation.png}
+\caption{Ablation study (5 seeds $\times$ 10 episodes). Bars are means over per-seed means; whiskers are standard deviations. The full model does not dominate its ablations on any safety metric, and no comparison survives Holm correction (0/32, minimum adjusted $p=0.50$).}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Out-of-distribution generalisation}
+\label{sec:ood}
+
+Table~\ref{tab:generalization} and Figure~\ref{fig:generalization} report the three OOD splits and the pooled per-seed mean. Under high LWC, HAC-PPO reaches 0.775 success, 0.099 intrusion, 0.543 CVaR hazard and 0.175 km minimum clearance; PPO+shield reaches 0.875/0.075/0.468/0.270, and PPO+shield+forecast reaches 0.825/0.065/0.446/0.306. Under strong wind, HAC-PPO reaches 0.775/0.038/0.332/0.324; PPO+shield reaches 0.850/0.032/0.294/0.450, and the forecast baseline reaches 0.775/0.023/0.267/0.500. Under the combined shift, HAC-PPO reaches 0.800/0.098/0.511/0.293; PPO+shield reaches 0.900/0.075/0.473/0.380, and the forecast baseline reaches 0.750/0.079/0.470/0.392.
+
+Pooling the three splits per seed gives HAC-PPO 0.783 success, 0.079 intrusion, 0.462 CVaR hazard and 0.264 km minimum clearance; PPO+shield gives 0.875/0.061/0.412/0.367; PPO+shield+forecast gives 0.783/0.056/0.394/0.399; PPO gives 0.867/0.080/0.455/0.328. Domain randomisation therefore does not solve the OOD problem. HAC-PPO's intrusion is 0.099 under high LWC and 0.098 under the combined shift, both far above the 0.015 budget and slightly above the ordinary PPO values (0.090 and 0.096). Its OOD success is lower than PPO+shield in every split, and its tail clearance is smaller. The OOD result is a clear negative finding, not a qualified success.
+
+\begin{table*}[t]
+\centering
+\caption{Cross-scenario generalisation (mean $\pm$ sd over 5 seeds; 8 episodes per seed and split). The pooled row first averages the three OOD splits per seed, then reports mean $\pm$ sd across seeds.}
+\label{tab:generalization}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{llcccc}
+\toprule
+Split & Method & Succ. & Intr. & CVaR & Clear. (km) \\
+\midrule
+High-LWC OOD & HAC-PPO & 0.775 $\pm$ 0.137 & 0.099 $\pm$ 0.034 & 0.543 $\pm$ 0.121 & 0.175 $\pm$ 0.118 \\
+High-LWC OOD & PPO & 0.875 $\pm$ 0.088 & 0.090 $\pm$ 0.015 & 0.501 $\pm$ 0.035 & 0.248 $\pm$ 0.116 \\
+High-LWC OOD & PPO + shield & 0.875 $\pm$ 0.088 & 0.075 $\pm$ 0.014 & 0.468 $\pm$ 0.038 & 0.270 $\pm$ 0.127 \\
+High-LWC OOD & PPO + shield + forecast & 0.825 $\pm$ 0.112 & 0.065 $\pm$ 0.018 & 0.446 $\pm$ 0.039 & 0.306 $\pm$ 0.120 \\
+High-LWC OOD & MPC & 0.975 $\pm$ 0.056 & 0.186 $\pm$ 0.051 & 0.734 $\pm$ 0.102 & -0.004 $\pm$ 0.068 \\
+High-LWC OOD & A* & 0.975 $\pm$ 0.056 & 0.135 $\pm$ 0.059 & 0.663 $\pm$ 0.113 & 0.069 $\pm$ 0.051 \\
+High-LWC OOD & RRT* & 0.950 $\pm$ 0.068 & 0.115 $\pm$ 0.023 & 0.611 $\pm$ 0.064 & 0.050 $\pm$ 0.051 \\
+\midrule
+Strong-wind OOD & HAC-PPO & 0.775 $\pm$ 0.163 & 0.038 $\pm$ 0.024 & 0.332 $\pm$ 0.085 & 0.324 $\pm$ 0.250 \\
+Strong-wind OOD & PPO & 0.850 $\pm$ 0.105 & 0.054 $\pm$ 0.035 & 0.353 $\pm$ 0.100 & 0.419 $\pm$ 0.067 \\
+Strong-wind OOD & PPO + shield & 0.850 $\pm$ 0.137 & 0.032 $\pm$ 0.024 & 0.294 $\pm$ 0.061 & 0.450 $\pm$ 0.138 \\
+Strong-wind OOD & PPO + shield + forecast & 0.775 $\pm$ 0.163 & 0.023 $\pm$ 0.022 & 0.267 $\pm$ 0.072 & 0.500 $\pm$ 0.137 \\
+Strong-wind OOD & MPC & 0.950 $\pm$ 0.112 & 0.088 $\pm$ 0.036 & 0.544 $\pm$ 0.107 & 0.049 $\pm$ 0.095 \\
+Strong-wind OOD & A* & 0.900 $\pm$ 0.163 & 0.049 $\pm$ 0.028 & 0.340 $\pm$ 0.042 & 0.272 $\pm$ 0.145 \\
+Strong-wind OOD & RRT* & 0.975 $\pm$ 0.056 & 0.036 $\pm$ 0.025 & 0.406 $\pm$ 0.077 & 0.191 $\pm$ 0.161 \\
+\midrule
+Combined OOD & HAC-PPO & 0.800 $\pm$ 0.143 & 0.098 $\pm$ 0.047 & 0.511 $\pm$ 0.080 & 0.293 $\pm$ 0.124 \\
+Combined OOD & PPO & 0.875 $\pm$ 0.088 & 0.096 $\pm$ 0.025 & 0.510 $\pm$ 0.052 & 0.316 $\pm$ 0.085 \\
+Combined OOD & PPO + shield & 0.900 $\pm$ 0.105 & 0.075 $\pm$ 0.015 & 0.473 $\pm$ 0.041 & 0.380 $\pm$ 0.039 \\
+Combined OOD & PPO + shield + forecast & 0.750 $\pm$ 0.177 & 0.079 $\pm$ 0.028 & 0.470 $\pm$ 0.037 & 0.392 $\pm$ 0.085 \\
+Combined OOD & MPC & 0.925 $\pm$ 0.112 & 0.227 $\pm$ 0.051 & 0.777 $\pm$ 0.117 & -0.004 $\pm$ 0.123 \\
+Combined OOD & A* & 0.900 $\pm$ 0.105 & 0.137 $\pm$ 0.038 & 0.594 $\pm$ 0.048 & 0.178 $\pm$ 0.032 \\
+Combined OOD & RRT* & 0.925 $\pm$ 0.112 & 0.130 $\pm$ 0.038 & 0.622 $\pm$ 0.081 & 0.166 $\pm$ 0.066 \\
+\midrule
+OOD mean (all) & HAC-PPO & 0.783 $\pm$ 0.108 & 0.079 $\pm$ 0.020 & 0.462 $\pm$ 0.072 & 0.264 $\pm$ 0.150 \\
+OOD mean (all) & PPO & 0.867 $\pm$ 0.062 & 0.080 $\pm$ 0.021 & 0.455 $\pm$ 0.050 & 0.328 $\pm$ 0.052 \\
+OOD mean (all) & PPO + shield & 0.875 $\pm$ 0.059 & 0.061 $\pm$ 0.013 & 0.412 $\pm$ 0.029 & 0.367 $\pm$ 0.067 \\
+OOD mean (all) & PPO + shield + forecast & 0.783 $\pm$ 0.116 & 0.056 $\pm$ 0.018 & 0.394 $\pm$ 0.046 & 0.399 $\pm$ 0.062 \\
+OOD mean (all) & MPC & 0.950 $\pm$ 0.068 & 0.167 $\pm$ 0.011 & 0.685 $\pm$ 0.028 & 0.014 $\pm$ 0.062 \\
+OOD mean (all) & A* & 0.925 $\pm$ 0.085 & 0.107 $\pm$ 0.020 & 0.533 $\pm$ 0.049 & 0.173 $\pm$ 0.045 \\
+OOD mean (all) & RRT* & 0.950 $\pm$ 0.054 & 0.094 $\pm$ 0.013 & 0.546 $\pm$ 0.027 & 0.136 $\pm$ 0.074 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_generalization.png}
+\caption{Cross-scenario generalisation (5 seeds $\times$ 8 episodes per split; bars are means over per-seed means, whiskers are standard deviations). The three OOD shifts are shown separately. HAC-PPO intrusion is 0.099 under high LWC, 0.038 under strong wind and 0.098 under the combined shift; the corresponding success rates are 0.775, 0.775 and 0.800. Domain randomisation did not remove the high-LWC/combined intrusion problem.}
+\label{fig:generalization}
+\end{figure}
+
+\subsection{Robustness to noise, wind and delay}
+\label{sec:robustness}
+
+Table~\ref{tab:robustness} and Figure~\ref{fig:robustness} report the three robustness axes. On sensor noise from 0 to 2$\times$, HAC-PPO success stays in 0.800--0.850 and intrusion in 0.027--0.039, while ordinary PPO stays at 0.950 success and PPO+shield reaches 0.850--0.950. HAC-PPO is therefore less successful than both PPO variants on this axis, with similar intrusion. On wind/gust scaling from 0.5 to 2$\times$, HAC-PPO success falls from 0.950 to 0.550, PPO from 1.000 to 0.500, PPO+shield from 1.000 to 0.500 and MPC from 1.000 to 0.700. At 2$\times$ wind, HAC-PPO intrusion is 0.052, PPO 0.045 and PPO+shield 0.045; HAC-PPO does not show lower exposure. On injected inference delay, HAC-PPO success is 0.850 at 0 ms and 0.800 at 50/100/200 ms, with intrusion 0.035--0.038; PPO stays at 0.950. The three delay levels are identical by construction because a 1 s control period quantises 50, 100 and 200 ms to the same one-step action delay. This axis distinguishes ``no injected delay'' from ``one-step delay''; it cannot be read as a monotonic degradation curve.
+
+The robustness scan does not show a HAC-PPO advantage. Its success is generally 0.05--0.15 lower than PPO or PPO+shield, and its exposure is comparable to PPO. MPC has the highest success at 2$\times$ wind but also higher intrusion. The real-time stress test in the next subsection reaches the same conclusion.
+
+\begin{table*}[t]
+\centering
+\caption{Robustness to sensor noise, wind/gust scaling and injected inference delay (success rate / intrusion rate). At a 1 s control period the 50/100/200 ms injections all quantise to the same one-step action delay, so those three rows are identical by construction.}
+\label{tab:robustness}
+\begin{tabular}{llcccc}
+\toprule
+Axis & Level & HAC-PPO & PPO & PPO + shield & MPC \\
+\midrule
+Noise & 0 & 0.800 / 0.027 & 0.950 / 0.042 & 0.850 / 0.026 & 1.000 / 0.100 \\
+Noise & 0.5 & 0.850 / 0.029 & 0.950 / 0.042 & 0.900 / 0.032 & 1.000 / 0.107 \\
+Noise & 1 & 0.850 / 0.035 & 0.950 / 0.043 & 0.950 / 0.032 & 1.000 / 0.113 \\
+Noise & 1.5 & 0.850 / 0.039 & 0.950 / 0.041 & 0.950 / 0.034 & 1.000 / 0.118 \\
+Noise & 2 & 0.800 / 0.037 & 0.950 / 0.043 & 0.950 / 0.040 & 1.000 / 0.123 \\
+\midrule
+Wind & 0.5 & 0.950 / 0.043 & 1.000 / 0.045 & 1.000 / 0.041 & 1.000 / 0.113 \\
+Wind & 1 & 0.850 / 0.035 & 0.950 / 0.043 & 0.950 / 0.032 & 1.000 / 0.113 \\
+Wind & 1.5 & 0.700 / 0.027 & 0.600 / 0.054 & 0.600 / 0.040 & 0.800 / 0.104 \\
+Wind & 2 & 0.550 / 0.052 & 0.500 / 0.045 & 0.500 / 0.045 & 0.700 / 0.077 \\
+\midrule
+Delay (ms) & 0 & 0.850 / 0.035 & 0.950 / 0.043 & 0.950 / 0.032 & 1.000 / 0.113 \\
+Delay (ms) & 50 & 0.800 / 0.038 & 0.950 / 0.042 & 0.950 / 0.034 & 1.000 / 0.098 \\
+Delay (ms) & 100 & 0.800 / 0.038 & 0.950 / 0.042 & 0.950 / 0.034 & 1.000 / 0.098 \\
+Delay (ms) & 200 & 0.800 / 0.038 & 0.950 / 0.042 & 0.950 / 0.034 & 1.000 / 0.098 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_robustness.png}
+\caption{Robustness to sensor noise, wind/gust scaling and injected inference delay (5 seeds $\times$ 4 episodes per level; success and intrusion). The delay axis has three identical levels because 50/100/200 ms quantise to the same one-step action delay at a 1 s control period. HAC-PPO does not show a safety advantage on any axis.}
+\label{fig:robustness}
+\end{figure}
+
+\subsection{Real-time stress test}
+\label{sec:realtime}
+
+Table~\ref{tab:realtime} and Figure~\ref{fig:realtime} report the 5/10/20 Hz stress test with 0, 100 and 200 ms injected latency. HAC-PPO success is 0.800 in every condition, with intrusion 0.055--0.069. Ordinary PPO success is 0.800 with intrusion 0.063--0.071. PPO+shield success is 0.800--1.000 with intrusion 0.018--0.038. The stress test is coarse (five seeds $\times$ one episode per condition), but the direction is consistent with the main result: the shield baseline is safer, and HAC-PPO is not more robust to the tested latency range. Real-time feasibility itself is not a differentiating factor; all three learned policies run within the 50 ms budget at 20 Hz on the host CPU.
+
+\begin{table*}[t]
+\centering
+\caption{Real-time stress test at 5/10/20 Hz with injected inference/communication delay (success / intrusion).}
+\label{tab:realtime}
+\begin{tabular}{llccc}
+\toprule
+Latency & Frequency & HAC-PPO & PPO & PPO + shield \\
+\midrule
+0 ms & 5 Hz & 0.80 / 0.07 & 0.80 / 0.07 & 1.00 / 0.04 \\
+0 ms & 10 Hz & 0.80 / 0.05 & 0.80 / 0.07 & 1.00 / 0.03 \\
+0 ms & 20 Hz & 0.80 / 0.06 & 0.80 / 0.07 & 1.00 / 0.02 \\
+\midrule
+100 ms & 5 Hz & 0.80 / 0.07 & 0.80 / 0.06 & 0.80 / 0.04 \\
+100 ms & 10 Hz & 0.80 / 0.06 & 0.80 / 0.07 & 1.00 / 0.03 \\
+100 ms & 20 Hz & 0.80 / 0.06 & 0.80 / 0.07 & 0.80 / 0.02 \\
+\midrule
+200 ms & 5 Hz & 0.80 / 0.07 & 0.80 / 0.06 & 0.80 / 0.04 \\
+200 ms & 10 Hz & 0.80 / 0.06 & 0.80 / 0.07 & 1.00 / 0.03 \\
+200 ms & 20 Hz & 0.80 / 0.07 & 0.80 / 0.07 & 0.80 / 0.02 \\
+\midrule
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_realtime.png}
+\caption{Real-time stress test at 5/10/20 Hz with injected inference/communication delay (5 seeds $\times$ 1 episode per condition). Per-condition success is binary at the episode level, so the table is the primary source. HAC-PPO does not show a safety advantage over PPO+shield.}
+\label{fig:realtime}
+\end{figure}
+
+\subsection{Inference latency and quantisation}
+\label{sec:latency}
+
+Table~\ref{tab:latency} reports the measured inference cost on a single host-CPU thread. The HAC-PPO policy in FP32 takes 0.204 ms (p95 0.218 ms) with 127,160 parameters and 276,288 MACs. Dynamic INT8 quantisation takes 0.308 ms (p95 0.402 ms) at batch one, i.e., it is slower than FP32 for this small model; at batch 32 it is faster (0.499 vs.\ 1.431 ms). The small variant takes 0.121 ms (p95 0.140 ms) with 25,208 parameters and 174,720 MACs. The GRU predictor takes 0.151 ms (p95 0.172 ms) with 38,764 parameters and 106,080 MACs. The full pipeline (forecast plus policy) takes 0.319 ms (p95 0.451 ms) with 165,924 parameters and 382,368 MACs.
+
+At 20 Hz the control period is 50 ms, so the host-CPU real-time factor is about 157 ($50/0.319$); even if the measured latency is tripled as a conservative edge allowance (0.96 ms), the real-time factor is about 52. At 1 Hz the margin is three orders of magnitude. This is a statement about host-CPU arithmetic, not about a flight-qualified edge device. No thermal, power or memory-pressure measurement is available, and no Jetson-class hardware was used.
+
+The closed-loop quantisation experiment gives FP32 0.880 success and 0.055 intrusion, INT8 0.880/0.058, the small model 0.840/0.045 and PPO 0.880/0.037 over 25 episodes. Quantisation and the small model run within budget, but they do not produce a safety advantage over PPO; if anything, the full HAC pipeline has higher intrusion than PPO in this closed-loop test. The INT8 result also illustrates why latency must be measured: for a model of this size, the conversion and scheduling overhead can exceed the arithmetic savings at batch one.
+
+\begin{table}[t]
+\centering
+\caption{Onboard inference cost measured on the host CPU (single thread). No edge hardware was used.}
+\label{tab:latency}
+\begin{tabular}{lccccc}
+\toprule
+Model & Params & MACs & Batch & Mean (ms) & p95 (ms) \\
+\midrule
+HAC-PPO FP32 & 127160 & 276288 & 1 & 0.204 & 0.218 \\
+HAC-PPO FP32 & 127160 & 276288 & 32 & 1.431 & 1.648 \\
+HAC-PPO INT8 & 127160 & 276288 & 1 & 0.308 & 0.402 \\
+HAC-PPO INT8 & 127160 & 276288 & 32 & 0.499 & 0.736 \\
+HAC-PPO small & 25208 & 174720 & 1 & 0.121 & 0.140 \\
+HAC-PPO small & 25208 & 174720 & 32 & 0.413 & 0.526 \\
+Hazard predictor (GRU) & 38764 & 106080 & 1 & 0.151 & 0.172 \\
+HAC-PPO total (forecast + policy) & 165924 & 382368 & 1 & 0.319 & 0.451 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/fig_latency.png}
+\caption{Measured onboard inference latency on a single host-CPU thread (batch one). Dynamic INT8 quantisation is slower than FP32 for this small model at batch one; it becomes faster at batch 32. No edge hardware was used.}
+\label{fig:latency}
+\end{figure}
+
+\subsection{Trajectory examples}
+\label{sec:trajectories}
+
+Figure~\ref{fig:trajectories} shows one test scenario with the hazard field at $z=2$ km and the altitude profiles of HAC-PPO, PPO, MPC and A*. The coloured field is hazard severity; the grey contours are terrain elevation (0.15--0.60 km), not hazard contours. A* follows a stepped climb and stays close to the nominal ground track. MPC makes the largest lateral excursion, deviating southward to about $-0.8$ km before returning, and has a late steep climb. HAC-PPO and PPO remain closer to the nominal route and use smoother altitude changes. The example is illustrative and carries no statistical claim.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_scenario_trajectories.png}
+\caption{Example test scenario. Left: hazard severity at $z=2$ km (colour) and terrain elevation contours (grey, 0.15--0.60 km; these are not hazard contours), with the nominal route and the ground tracks of HAC-PPO, PPO, MPC and A*. Right: altitude profiles. A* uses a stepped climb; MPC makes the largest lateral excursion and a late steep climb; HAC-PPO and PPO stay closer to the nominal route.}
+\label{fig:trajectories}
+\end{figure}
+
+\section{Discussion and Threats to Validity}
+\label{sec:discussion}
+
+\subsection{What the benchmark shows}
+
+The central empirical result is negative. At 79,872 environment steps and ten seeds, the additional constrained-RL machinery does not produce a measurable safety advantage over a PPO policy with the same safety shield. The point estimates for intrusion, CVaR hazard and tail clearance are worse for HAC-PPO than for PPO+shield and PPO+shield+forecast, and the differences are not significant. The ablation is also null: no component, including the safety layer, shows a statistically detectable safety benefit. Under OOD shifts, HAC-PPO is less successful and more exposed than PPO+shield. The 1.5\% intrusion budget is not met in distribution (3.5\% observed) or out of distribution (3.8--9.9\%), and the Lagrange multiplier saturates near its cap.
+
+The benchmark also shows a consistent trade-off between mission completion and exposure. Classical planners complete more missions (0.940--0.980) but have higher intrusion (0.037--0.069) and smaller minimum clearance (0.124--0.313 km). The shield-family policies complete fewer missions (0.880--0.900) but have lower intrusion (0.024--0.027) and larger minimum clearance (0.536--0.561 km). HAC-PPO sits between them (0.910 success, 0.035 intrusion, 0.376 km minimum clearance). This trade-off is the useful output of the benchmark: it quantifies what a method gives up, rather than declaring a winner.
+
+\subsection{Why the algorithm-level advantage may be absent}
+
+Five explanations are consistent with the data. They are not mutually exclusive, and the experiment does not identify which dominates.
+
+\emph{Training budget.} The curves in Figure~\ref{fig:training} are still moving at 80k steps, and PPO is sensitive to budget; a null result at 80k steps does not imply a null result at 320k. The conclusion is therefore limited to the tested budget.
+
+\emph{Double shaping.} The reward already contains dense hazard penalties, so a Lagrangian cost channel and CVaR shaping may have little room to change the policy; their main effect may be on the multiplier and advantage scale rather than the executed command distribution.
+
+\emph{Shield and platform dominance.} The safety projection and platform layer act on the executed command; if they remove dangerous commands, differences in the training signal may not reach the trajectory. Terminal recovery further compresses differences near the goal. The no-safety ablation is consistent with a platform effect, but its truncation confound prevents a clean interpretation.
+
+\emph{Statistical power.} The main comparison has ten seeds and the other analyses five. Safety-metric standard deviations are large (e.g., worst-5\% clearance 0.22 km), so differences of 0.01 in intrusion or 0.03 in CVaR are small relative to variability; failure to reject is not equivalence.
+
+\emph{OOD mismatch.} Domain randomisation covers the axes in Section~\ref{sec:method}, but the high-LWC and combined shifts exceed the training multipliers; HAC may become more conservative without becoming more successful.
+
+\subsection{Threats to validity}
+\label{sec:threats}
+
+\emph{Construct validity.} Hazard severity is a modelling construct. The thresholds 0.5 and 0.8, the component slopes and the max-combination are engineering choices, not measured physical damage functions. The clearance is a signed distance to hazard-cell ellipsoids, not a certified separation. Success is an arrival-box and time-window definition, not an operational clearance. Correction events are detected by a heuristic. The CVaR used in training is a causal running tail mean, not the CVaR of the return. A different hazard function could change the ranking of methods. The benchmark releases the hazard function and raw per-step severities so that the construct can be varied in future work.
+
+\emph{Internal validity.} The 80k-step budget is small, and the curves are not at a plateau. The learned policies are not exactly compute-matched: HAC-PPO includes the forecast input and predictor, while PPO+shield does not; the forecast-matched baseline mitigates but does not eliminate this. The planner replanning periods are fixed and not compute-matched. Hyperparameters were tuned on a disjoint validation split, but the tuning was not exhaustive, and the classical baselines may be under-tuned relative to the learned policies. The terminal recovery blends absolute planners toward the nominal command, which may affect planners differently from residual policies. The no-safety ablation has a truncation confound. The multiplier saturates, so the constrained method is not operating at its intended dual optimum.
+
+\emph{External validity.} There is no flight test, no wind-tunnel test and no real atmospheric measurement. The atmosphere is procedural and physically interpretable, but it is not fitted to a regional reanalysis or a seasonal climatology; cloud cells are static within an episode and only the wind field evolves, so cloud advection, growth, dissipation and cloud-field forecast error are not represented. The UAV model is reduced-order, the sensor model is a stylised forward beam, and the terrain is four Gaussian hills. The latency is measured on a host CPU, not on an edge device. The results should not be extrapolated to operational weather modification without flight and hardware validation. The OOD shifts are synthetic and cover three axes, not the full space of real forecast error.
+
+\emph{Conclusion validity.} The main analysis performs 40 safety comparisons and the ablation 32. Holm correction is applied within each metric family, not across all metrics and experiments jointly; the family choice follows the table structure and is stated in advance, but a global correction would be even more conservative. The sample sizes are small. Non-significance is not equivalence, and the paper does not use it as such. The effect sizes and raw per-episode data are released so that readers can assess practical relevance. The OOD, robustness and real-time tables are descriptive and are not powered for formal tests.
+
+\subsection{Implications for benchmark and negative-result practice}
+
+The experience suggests three practices for safety-critical learning benchmarks. First, report the matched-shield baseline, not only the unshielded algorithm. Without it, a safety improvement can be attributed to the algorithm when it is produced by the shield. Second, correct over the full comparison family and report the corrected result even when it removes a favourable claim; a family of one can produce apparently significant differences that disappear under the full family. Third, treat the training budget as part of the claim. A negative result at 80k steps is a statement about 80k steps, not about the mechanism in general.
+
+The negative result is useful because it narrows the space of plausible claims. It does not show that constrained RL, CVaR or hazard prediction are useless in general. It shows that, in this benchmark, at this budget and with this shield, they do not produce a measurable safety gain over a simpler matched baseline. A future study with a larger budget, a real edge device and flight data could reach a different conclusion; the benchmark is designed to make that comparison possible.
+
+\subsection{Future work}
+
+Four extensions are natural. First, extend the training budget and report learning curves to a plateau, so that the null result can be separated from under-training. Second, measure the predictor's accuracy on held-out hazard rings and ablate the forecast input with a matched parameter count. Third, run the policy and the shield on a Jetson-class device with power and thermal measurements. Fourth, replace the procedural atmosphere with a reanalysis-fitted distribution and, eventually, with flight data. A multi-UAV extension with communication dropout would also test the edge-autonomy assumption more severely.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This paper presented a reproducible safety-shielded benchmark for local trajectory correction of weather-modification UAVs, a paired evaluation protocol that separates the safety shield from the learning algorithm, and an explicit negative result. The benchmark combines a three-dimensional procedural atmosphere, a reduced-order UAV with icing and heat derating, noisy and delayed forward sensing, a shared platform-level flyability layer, and an onboard inference loop.
+
+At 79,872 environment steps, ten seeds and 100 paired scenarios, HAC-PPO reaches 0.910 success, 0.035 intrusion, 0.336 CVaR$_{0.9}$ hazard and 0.406 km worst-5\% clearance. PPO with the same shield reaches 0.900/0.024/0.307/0.564 km, and PPO with the same shield and forecast reaches 0.880/0.026/0.288/0.597 km. None of the 40 safety comparisons survives Holm correction (minimum adjusted $p=0.078$), every safety difference against the matched shield baselines is non-significant, and the point estimates for intrusion, CVaR and tail clearance favour the simpler shield baselines. The ablation is also null (0/32, minimum adjusted $p=0.50$), and the full model does not dominate its ablations on any safety metric. Domain randomisation does not solve the OOD problem: under high LWC and the combined shift, HAC-PPO intrusion remains 0.099 and 0.098 and its success is below PPO+shield. The 1.5\% budget is not met in distribution or out of distribution, and the multiplier saturates.
+
+The full policy-plus-predictor pipeline runs in 0.319 ms per step on a single host CPU thread. Dynamic INT8 quantisation is slower than FP32 at batch one but faster at batch 32.
+
+The contribution is therefore a benchmark, a protocol and a negative result, not a claim of algorithmic superiority. The benchmark makes it possible to compare a safety-shielded learned policy with the same policy without the algorithmic additions, under paired scenarios and a shared platform layer. The result is that the additions do not produce a measurable safety gain at the tested scale. We report this outcome without changing the protocol or selecting seeds, and we identify the training budget, double shaping, shield dominance, statistical power and OOD mismatch as explanations to test in future work.
+
+
+
+\begin{thebibliography}{99}
+
+\bibitem{Bruintjes1999}
+Bruintjes, R.T.: A review of cloud seeding experiments to enhance precipitation and some new prospects. Bull. Am. Meteorol. Soc. 80, 805--820 (1999)
+
+\bibitem{Flossmann2019}
+Flossmann, A.I., Manton, M., Abshaev, A., Bruintjes, R., Murakami, M., Prabhakaran, T., Yao, Z.: Review of advances in precipitation enhancement research. Bull. Am. Meteorol. Soc. 100, 1465--1480 (2019). \url{https://doi.org/10.1175/BAMS-D-18-0160.1}
+
+\bibitem{Knowles2021}
+Knowles, S., Skidmore, M.: Cloud seeding and crop yields: evaluation of the North Dakota Cloud Modification Project. Weather Clim. Soc. 13(4) (2021). \url{https://doi.org/10.1175/WCAS-D-21-0010.1}
+
+\bibitem{ASCE2016}
+American Society of Civil Engineers: Guidelines for Cloud Seeding to Augment Precipitation. ASCE, Reston (2016). \url{https://doi.org/10.1061/9780784414118}
+
+\bibitem{Hooshyar2023}
+Hooshyar, M., Huang, Y.-M.: Meta-heuristic algorithms in UAV path planning optimization: a systematic review (2018--2022). Drones 7, 687 (2023). \url{https://doi.org/10.3390/drones7120687}
+
+\bibitem{Tu2023}
+Tu, G.-T., Juang, J.-G.: UAV path planning and obstacle avoidance based on reinforcement learning in 3D environments. Actuators 12, 57 (2023). \url{https://doi.org/10.3390/act12020057}
+
+\bibitem{Altman1999}
+Altman, E.: Constrained Markov Decision Processes. Chapman \& Hall/CRC, Boca Raton (1999)
+
+\bibitem{Achiam2017}
+Achiam, J., Held, D., Tamar, A., Abbeel, P.: Constrained policy optimization. In: Proceedings of the 34th International Conference on Machine Learning (ICML), pp. 22--31. PMLR 70 (2017)
+
+\bibitem{Zhao2023}
+Zhao, W., He, T., Chen, R., Wei, T., Liu, C.: State-wise safe reinforcement learning: a survey. In: Proceedings of the 32nd International Joint Conference on Artificial Intelligence (IJCAI), pp. 6814--6822 (2023). \url{https://doi.org/10.24963/ijcai.2023/763}
+
+\bibitem{Zhang2025}
+Zhang, Q., Leng, S., Ma, X., Liu, Q., Wang, X., Liang, B., Liu, Y., Yang, J.: CVaR-constrained policy optimization for safe reinforcement learning. IEEE Trans. Neural Netw. Learn. Syst. 36, 830--841 (2025). \url{https://doi.org/10.1109/TNNLS.2023.3331304}
+
+\bibitem{Ning2024}
+Ning, Z., Hu, H., Wang, X., Guo, L., Guo, S., Wang, G., Gao, X.: Mobile edge computing and machine learning in the Internet of Unmanned Aerial Vehicles: a survey. ACM Comput. Surv. 56(1), 1--31 (2024). \url{https://doi.org/10.1145/3604933}
+
+\bibitem{Shafique2021}
+Shafique, M., Theocharides, T., Reddy, V.J., Murmann, B.: TinyML: current progress, research challenges, and future roadmap. In: Proceedings of the 58th ACM/IEEE Design Automation Conference (DAC), pp. 1303--1306 (2021). \url{https://doi.org/10.1109/DAC18074.2021.9586232}
+
+\bibitem{Alshiekh2018}
+Alshiekh, M., Bloem, R., Ehlers, R., K{\"o}nighofer, B., Niekum, S., Topcu, U.: Safe reinforcement learning via shielding. Proc. AAAI Conf. Artif. Intell. 32 (2018). \url{https://doi.org/10.1609/aaai.v32i1.11797}
+
+\bibitem{Ames2017}
+Ames, A.D., Xu, X., Grizzle, J.W., Tabuada, P.: Control barrier function based quadratic programs for safety critical systems. IEEE Trans. Autom. Control 62, 3861--3876 (2017). \url{https://doi.org/10.1109/TAC.2016.2638961}
+
+\bibitem{Rockafellar2000}
+Rockafellar, R.T., Uryasev, S.: Optimization of conditional value-at-risk. J. Risk 2, 21--41 (2000). \url{https://doi.org/10.21314/JOR.2000.038}
+
+\bibitem{Chow2017}
+Chow, Y., Ghavamzadeh, M., Janson, L., Pavone, M.: Risk-constrained reinforcement learning with percentile risk criteria. J. Mach. Learn. Res. 18, 1--51 (2017)
+
+\bibitem{Tobin2017}
+Tobin, J., Fong, R., Ray, A., Schneider, J., Zaremba, W., Abbeel, P.: Domain randomization for transferring deep neural networks from simulation to the real world. In: Proceedings of the 2017 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pp. 23--30 (2017). \url{https://doi.org/10.1109/IROS.2017.8202133}
+
+\bibitem{Khatib1986}
+Khatib, O.: Real-time obstacle avoidance for manipulators and mobile robots. Int. J. Robot. Res. 5, 90--98 (1986). \url{https://doi.org/10.1177/027836498600500106}
+
+\bibitem{Fox1997}
+Fox, D., Burgard, W., Thrun, S.: The dynamic window approach to collision avoidance. IEEE Robot. Autom. Mag. 4, 23--33 (1997). \url{https://doi.org/10.1109/100.580977}
+
+\bibitem{Hart1968}
+Hart, P.E., Nilsson, N.J., Raphael, B.: A formal basis for the heuristic determination of minimum cost paths. IEEE Trans. Syst. Sci. Cybern. 4, 100--107 (1968). \url{https://doi.org/10.1109/TSSC.1968.300136}
+
+\bibitem{Karaman2011}
+Karaman, S., Frazzoli, E.: Sampling-based algorithms for optimal motion planning. Int. J. Robot. Res. 30, 846--894 (2011). \url{https://doi.org/10.1177/0278364911406761}
+
+\bibitem{Mayne2000}
+Mayne, D.Q., Rawlings, J.B., Rao, C.V., Scokaert, P.O.M.: Constrained model predictive control: stability and optimality. Automatica 36, 789--814 (2000). \url{https://doi.org/10.1016/S0005-1098(99)00214-9}
+
+\bibitem{Cao2025}
+Cao, L., Chi, H.: Dynamic obstacle avoidance of UAV using chance constrained model predictive control. Optim. Control Appl. Methods 46, 1914--1931 (2025). \url{https://doi.org/10.1002/oca.3298}
+
+\bibitem{Wang2025}
+Wang, D., Mu, L., Wang, B., Li, Q., Xue, X.: UAV obstacle avoidance algorithm based on model predictive control and control barrier functions. IFAC-PapersOnLine 59(20), 405--410 (2025). \url{https://doi.org/10.1016/j.ifacol.2025.11.184}
+
+\bibitem{Fiorio2025}
+Fiorio, M., Galatolo, R., Di Rito, G.: Development and experimental validation of a sense-and-avoid system for a mini-UAV. Drones 9, 96 (2025). \url{https://doi.org/10.3390/drones9020096}
+
+\bibitem{Huang2025}
+Huang, Y.-H., Liu, E.-J., Wu, B.-C., Ning, Y.-J.: Safe UAV control against wind disturbances via demonstration-guided reinforcement learning. Drones 10(1), 2 (2025). \url{https://doi.org/10.3390/drones10010002}
+
+\bibitem{Yang2023}
+Yang, Q., Sim{\~a}o, T.D., Tindemans, S.H., Spaan, M.T.J.: Safety-constrained reinforcement learning with a distributional safety critic. Mach. Learn. 112, 859--887 (2023). \url{https://doi.org/10.1007/s10994-022-06187-8}
+
+\bibitem{Sharman2014}
+Sharman, R.D., Cornman, L.B., Meymaris, G., Pearson, J., Farrar, T.: Description and derived climatologies of automated in situ eddy-dissipation-rate reports of atmospheric turbulence. J. Appl. Meteorol. Climatol. 53, 1416--1432 (2014). \url{https://doi.org/10.1175/JAMC-D-13-0329.1}
+
+\bibitem{Shelekhov2022}
+Shelekhov, A., Afanasiev, A., Shelekhova, E., Kobzev, A., Tel'minov, A., Molchunov, A., Poplevina, O.: Low-altitude sensing of urban atmospheric turbulence with UAV. Drones 6, 61 (2022). \url{https://doi.org/10.3390/drones6030061}
+
+\bibitem{Shelekhov2023}
+Shelekhov, A., Afanasiev, A., Shelekhova, E., Kobzev, A., Tel'minov, A., Molchunov, A., Poplevina, O.: High-resolution profiling of atmospheric turbulence using UAV autopilot data. Drones 7, 412 (2023). \url{https://doi.org/10.3390/drones7070412}
+
+\bibitem{Muller2023}
+M{\"u}ller, N.C., L{\o}w-Hansen, B., Borup, K.T., Hann, R.: UAV icing: development of an ice protection system for the propeller of a small UAV. Cold Reg. Sci. Technol. 213, 103938 (2023). \url{https://doi.org/10.1016/j.coldregions.2023.103938}
+
+\bibitem{Han2023}
+Han, N., Siddique, M.A., Zhang, Z., Tian, L., Hu, H., Hu, H.: A flight-testing campaign to examine inflight icing characteristics and its effects on the flight performance of an unmanned-aerial-vehicle. Cold Reg. Sci. Technol. 207, 103775 (2023). \url{https://doi.org/10.1016/j.coldregions.2023.103775}
+
+\bibitem{Pruppacher2010}
+Pruppacher, H.R., Klett, J.D.: Microphysics of Clouds and Precipitation, 2nd edn. Springer, Dordrecht (2010). \url{https://doi.org/10.1007/978-0-306-48100-0}
+
+\bibitem{Stull1988}
+Stull, R.B.: An Introduction to Boundary Layer Meteorology. Springer, Dordrecht (1988). \url{https://doi.org/10.1007/978-94-009-3027-8}
+
+\bibitem{Jacob2018}
+Jacob, B., Kligys, S., Chen, B., Zhu, M., Tang, M., Howard, A., Adam, H., Kalenichenko, D.: Quantization and training of neural networks for efficient integer-arithmetic-only inference. In: Proceedings of the 2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 2704--2713 (2018). \url{https://doi.org/10.1109/CVPR.2018.00286}
+
+\bibitem{Sandler2018}
+Sandler, M., Howard, A., Zhu, M., Zhmoginov, A., Chen, L.-C.: MobileNetV2: inverted residuals and linear bottlenecks. In: Proceedings of the 2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 4510--4520 (2018). \url{https://doi.org/10.1109/CVPR.2018.00474}
+
+\bibitem{Su2025}
+Su, Y., Xu, Y.: A risk assessment method for mid-air collisions in urban air mobility operations. IEEE Trans. Intell. Veh. 10, 1327--1341 (2025). \url{https://doi.org/10.1109/TIV.2024.3426915}
+
+\bibitem{YangUAM2024}
+Yang, J., Wang, Y., Hang, X., Delahaye, D.: A review on airspace design and risk assessment for urban air mobility. IEEE Access 12, 157599--157611 (2024). \url{https://doi.org/10.1109/ACCESS.2024.3481148}
+
+\bibitem{Schulman2015}
+Schulman, J., Levine, S., Abbeel, P., Jordan, M., Moritz, P.: Trust region policy optimization. In: Proceedings of the 32nd International Conference on Machine Learning (ICML), pp. 1889--1897. PMLR 37 (2015)
+
+\bibitem{Schulman2017}
+Schulman, J., Wolski, F., Dhariwal, P., Radford, A., Klimov, O.: Proximal policy optimization algorithms. arXiv:1707.06347 (2017)
+
+\bibitem{Hochreiter1997}
+Hochreiter, S., Schmidhuber, J.: Long short-term memory. Neural Comput. 9, 1735--1780 (1997). \url{https://doi.org/10.1162/neco.1997.9.8.1735}
+
+\bibitem{Beard2012}
+Beard, R.W., McLain, T.W.: Small Unmanned Aircraft: Theory and Practice. Princeton University Press, Princeton (2012). \url{https://doi.org/10.1515/9781400840601}
+
+\bibitem{FAA2024}
+Federal Aviation Administration: 14 CFR Part 25, Appendix C: Ice Envelope. FAA, Washington, DC (2024)
+
+\bibitem{MIL1997}
+U.S. Department of Defense: Flying Qualities of Piloted Aircraft. MIL-HDBK-1797. DoD, Washington, DC (1997)
+
+\bibitem{Holm1979}
+Holm, S.: A simple sequentially rejective multiple test procedure. Scand. J. Stat. 6, 65--70 (1979)
+
+\bibitem{Wilcoxon1945}
+Wilcoxon, F.: Individual comparisons by ranking methods. Biometrics Bull. 1, 80--83 (1945). \url{https://doi.org/10.2307/3001968}
+
+\bibitem{Kaelbling1998}
+Kaelbling, L.P., Littman, M.L., Cassandra, A.R.: Planning and acting in partially observable stochastic domains. Artif. Intell. 101, 99--134 (1998). \url{https://doi.org/10.1016/S0004-3702(98)00023-X}
+
+\end{thebibliography}
+
+
+\section*{Statements and Declarations}
+
+\subsection*{Funding}
+
+This work was supported by the National Natural Science Foundation of China (Grant No. 62366034) and the Jiangxi Provincial Natural Science Foundation Joint Fund Project (2026).
+
+\subsection*{Competing Interests}
+
+The authors have no relevant financial or non-financial interests to disclose.
+
+\subsection*{Data Availability}
+
+The per-episode CSV files, LaTeX tables, figure scripts, configurations and seed lists are provided as supplementary material and are available from the authors on request; there is no public repository URL. The code and frozen result artefacts correspond to git commit \emph{213e206}. The typeset tables in \emph{manuscript/tables} and the generated tables in \emph{outputs/tables} contain identical numeric entries and differ only in layout, captions and footnotes. No private dataset was used.
+
+\subsection*{Code Availability}
+
+The code and frozen result artefacts correspond to git commit \emph{213e206} and are available from the authors on request.
+
+\subsection*{Author Contributions}
+
+All authors contributed to the study conception and design. Material preparation, data collection and analysis were performed by Qinghui Xiao, Jie Jia and Zhen Bin. The first draft of the manuscript was written by Qinghui Xiao and all authors commented on previous versions of the manuscript. All authors read and approved the final manuscript.
+
+
+\end{document}

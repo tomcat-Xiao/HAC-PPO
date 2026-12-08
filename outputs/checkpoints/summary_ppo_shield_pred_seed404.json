@@ -1,0 +1,15 @@
+{
+  "variant": "ppo_shield_pred",
+  "seed": 404,
+  "steps": 79872,
+  "lambda": 0.0,
+  "wall_time_s": 740.9800546169281,
+  "parameter_count": 165924,
+  "macs": 276288,
+  "episodes": 113,
+  "last_success_rate": 0.92,
+  "last_cost_mean": 0.018268386519694712,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.01477514160797,
+  "predictor_iters": 300
+}

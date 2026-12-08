@@ -1,0 +1,12 @@
+{
+  "variant": "ppo_shield",
+  "seed": 404,
+  "steps": 79872,
+  "lambda": 0.0,
+  "wall_time_s": 683.9877898693085,
+  "parameter_count": 99512,
+  "macs": 248640,
+  "episodes": 118,
+  "last_success_rate": 0.98,
+  "last_cost_mean": 0.08081874178016404
+}

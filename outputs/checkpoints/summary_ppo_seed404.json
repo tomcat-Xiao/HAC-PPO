@@ -1,0 +1,12 @@
+{
+  "variant": "ppo",
+  "seed": 404,
+  "steps": 79872,
+  "lambda": 0.0,
+  "wall_time_s": 540.1770105361938,
+  "parameter_count": 99512,
+  "macs": 248640,
+  "episodes": 122,
+  "last_success_rate": 0.94,
+  "last_cost_mean": 0.09974496636687967
+}

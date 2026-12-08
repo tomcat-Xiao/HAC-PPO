@@ -1,0 +1,15 @@
+{
+  "variant": "small",
+  "seed": 404,
+  "steps": 79872,
+  "lambda": 2.0,
+  "wall_time_s": 701.0868809223175,
+  "parameter_count": 63972,
+  "macs": 174720,
+  "episodes": 123,
+  "last_success_rate": 0.94,
+  "last_cost_mean": 0.07379109431308259,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.01874391157180071,
+  "predictor_iters": 300
+}

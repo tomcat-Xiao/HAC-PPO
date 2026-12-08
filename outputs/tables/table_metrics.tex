@@ -1,0 +1,24 @@
+\begin{table*}[t]
+\centering
+\caption{Metric definitions.}
+\label{tab:metrics}
+\begin{tabular}{ll}
+\toprule
+Metric & Definition \\
+\midrule
+Success & Arrival within 0.60 km horizontal and 0.15 km vertical, inside the 450--850 s window, no crash \\
+Safe success & Success with no step above 0.8 hazard severity \\
+Intrusion rate & Fraction of control steps with hazard severity $>0.5$ \\
+Minimum clearance & Minimum signed distance to hazard-cell ellipsoids (negative inside) \\
+CVaR$_{0.9}$ hazard & Mean of the worst 10\% per-step hazard severities in an episode \\
+CVaR$_{0.9}$ clearance & Mean of the smallest 10\% clearance values (tail net distance) \\
+Worst-5\% clearance & Mean of the smallest 5\% clearance values \\
+Path length & Integrated ground-track length \\
+Energy & Battery energy consumed (Wh) \\
+Arrival time & Time at first arrival (successful episodes only; failed episodes excluded) \\
+Smoothness & RMS jerk from finite differences and mean curvature \\
+Correction events & Significant lateral/climb command onsets or reversals \\
+Window retention & Fraction of missions arriving inside the time window \\
+\bottomrule
+\end{tabular}
+\end{table*}

@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Onboard inference cost measured on the host CPU (single thread); the 3$\times$ edge estimate is an explicit scaling assumption, not hardware measurement.}
+\label{tab:latency}
+\begin{tabular}{lccccc}
+\toprule
+Model & Params & MACs & Batch & Mean (ms) & p95 (ms) \\
+\midrule
+HAC-PPO FP32 & 127160 & 276288 & 1 & 0.204 & 0.218 \\
+HAC-PPO FP32 & 127160 & 276288 & 32 & 1.431 & 1.648 \\
+HAC-PPO INT8 & 127160 & 276288 & 1 & 0.308 & 0.402 \\
+HAC-PPO INT8 & 127160 & 276288 & 32 & 0.499 & 0.736 \\
+HAC-PPO small & 25208 & 174720 & 1 & 0.121 & 0.140 \\
+HAC-PPO small & 25208 & 174720 & 32 & 0.413 & 0.526 \\
+Hazard predictor (GRU) & 38764 & 106080 & 1 & 0.151 & 0.172 \\
+HAC-PPO total (forecast + policy) & 165924 & 382368 & 1 & 0.319 & 0.451 \\
+\bottomrule
+\end{tabular}
+\end{table}

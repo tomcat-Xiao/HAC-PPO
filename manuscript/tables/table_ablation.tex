@@ -1,0 +1,24 @@
+\begin{table*}[t]
+\centering
+\caption{Ablation study (5 seeds $\times$ 10 episodes).}
+\label{tab:ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Method & Success rate & Hazard intrusion rate & CVaR$_{0.9}$ hazard & Worst-5\% clearance (km) & RMS jerk (m/s$^3$) & Energy (Wh) \\
+\midrule
+HAC-PPO & 0.940 $\pm$ 0.055 & 0.033 $\pm$ 0.016 & 0.347 $\pm$ 0.053 & 0.428 $\pm$ 0.162 & 1.400 $\pm$ 0.039 & 78.386 $\pm$ 11.784 \\
+w/o safety & 0.800 $\pm$ 0.235 & 0.036 $\pm$ 0.023 & 0.321 $\pm$ 0.080 & 0.587 $\pm$ 0.211 & 1.320 $\pm$ 0.064 & 83.458 $\pm$ 10.373 \\
+w/o smooth & 0.920 $\pm$ 0.045 & 0.023 $\pm$ 0.018 & 0.265 $\pm$ 0.066 & 0.581 $\pm$ 0.151 & 1.395 $\pm$ 0.050 & 82.761 $\pm$ 9.223 \\
+w/o weather enc. & 0.880 $\pm$ 0.045 & 0.016 $\pm$ 0.012 & 0.276 $\pm$ 0.063 & 0.640 $\pm$ 0.169 & 1.387 $\pm$ 0.055 & 88.672 $\pm$ 8.230 \\
+w/o Lagrangian & 0.900 $\pm$ 0.071 & 0.020 $\pm$ 0.013 & 0.297 $\pm$ 0.043 & 0.598 $\pm$ 0.151 & 1.374 $\pm$ 0.020 & 84.215 $\pm$ 8.181 \\
+HAC-PPO-small & 0.880 $\pm$ 0.045 & 0.026 $\pm$ 0.017 & 0.290 $\pm$ 0.028 & 0.603 $\pm$ 0.080 & 1.362 $\pm$ 0.048 & 87.407 $\pm$ 7.658 \\
+w/o CVaR & 0.860 $\pm$ 0.055 & 0.028 $\pm$ 0.022 & 0.316 $\pm$ 0.095 & 0.523 $\pm$ 0.243 & 1.347 $\pm$ 0.041 & 81.821 $\pm$ 8.064 \\
+w/o forecast & 0.940 $\pm$ 0.055 & 0.018 $\pm$ 0.016 & 0.283 $\pm$ 0.049 & 0.589 $\pm$ 0.127 & 1.362 $\pm$ 0.070 & 86.233 $\pm$ 7.319 \\
+w/o domain rand. & 0.900 $\pm$ 0.071 & 0.033 $\pm$ 0.013 & 0.288 $\pm$ 0.055 & 0.569 $\pm$ 0.203 & 1.347 $\pm$ 0.030 & 85.257 $\pm$ 6.585 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{0.95\textwidth}{\footnotesize Mean $\pm$ standard deviation over per-seed means (5 seeds $\times$ 10 episodes). The 32 comparisons are four pre-specified metrics (success, intrusion, CVaR hazard and worst-5\% clearance) across eight variants. No ablation--metric comparison survives Holm correction with the family set to all 8 non-reference variants (0 of 32, minimum adjusted $p=0.50$); differences are reported in the text as directional only.}
+\end{table*}

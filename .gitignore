@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.venv/
+venv/
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# LaTeX build intermediates
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+missfont.log
+
+# Agent / tooling scratch space
+.trae/
+
+# Internal review reports (not part of the public release)
+review_report*.md
+
+# Historical result snapshots and development checkpoints
+outputs/v1/
+outputs/v2/
+outputs/v3_pre_revision/
+outputs/tune*/
+outputs/checkpoints/*/
+
+# Demo variants not included in the release
+demo/frames/
+demo/interactive/
+demo/video/
+demo/video_v2/

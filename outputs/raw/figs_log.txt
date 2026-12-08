@@ -1,0 +1,79 @@
+﻿python : D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculat
+ion does not work if there are zeros. Switching to normal approximation.
+所在位置 行:15 字符: 1626
++ ... HONUNBUFFERED="1"; python scripts/make_figures_tables.py 2>&1 | Tee-O ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\ProgramData\... approximation.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3414: UserWarning: Exact p-value calculation does 
+not work if there are zeros. Switching to normal approximation.
+  warnings.warn("Exact p-value calculation does not work if there are "
+D:\ProgramData\anaconda3\lib\site-packages\scipy\stats\_morestats.py:3428: UserWarning: Sample size too small for norma
+l approximation.
+  warnings.warn("Sample size too small for normal approximation.")
+figures and tables written

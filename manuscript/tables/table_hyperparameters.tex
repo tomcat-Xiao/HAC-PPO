@@ -1,0 +1,27 @@
+\begin{table}[t]
+\centering
+\caption{Training and edge-deployment hyperparameters.}
+\label{tab:hyper}
+\small
+\begin{tabular}{p{5.4cm}p{10.4cm}}
+\toprule
+Item & Value \\
+\midrule
+Control period / integration step & 1.0 s / 0.25 s \\
+Action delay / sensor delay & 1 step / 1 step \\
+Policy & 2-layer MLP (256, 256) + CNN weather encoder + GRU forecast \\
+Parameters / MACs & 127.2 k policy (with forecast input) + 38.8 k forecast = 165.9 k / 0.28 M + 0.11 M = 0.38 M \\
+CVaR / predictor / DR & $\alpha=0.9$, coef 0.5, budget 0.50 / GRU(48), 5 frames / split-mixed \\
+Discount / GAE & 0.99 / 0.95 \\
+PPO clip / epochs / minibatch & 0.2 / 4 / 1024 \\
+Learning rate / entropy & $3\times10^{-4}$ / 0.001 \\
+CMDP cost / $d$ / $\lambda$ step & $\mathbf{1}[h>0.5]$ (intrusion) / 0.015 per step / 0.25 (cap 2.0) \\
+Smoothness coefficient & 0.25 \\
+Command-rate limit / speed floor & 0.50 / 0.70 per step \\
+Hazard shield / horizon & inflation 1.8, threshold 0.20, 3 steps \\
+Training steps / seeds & 80 k (79,872) / 10 (main), 5 (ablations) \\
+Scenario seeds & test/val/OOD/rob/real-time offsets 0/555/111/222/333/444/777 \\
+Policy seeds & 101--1010 (10 main), 101--505 (ablations, OOD, robustness, real-time) \\
+\bottomrule
+\end{tabular}
+\end{table}

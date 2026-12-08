@@ -1,0 +1,15 @@
+{
+  "variant": "no_smooth",
+  "seed": 101,
+  "steps": 79872,
+  "lambda": 2.0,
+  "wall_time_s": 725.7202944755554,
+  "parameter_count": 165924,
+  "macs": 276288,
+  "episodes": 125,
+  "last_success_rate": 0.84,
+  "last_cost_mean": 0.1546615457113502,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.01342335157096386,
+  "predictor_iters": 300
+}

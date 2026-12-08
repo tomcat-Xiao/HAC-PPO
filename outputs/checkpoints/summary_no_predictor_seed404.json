@@ -1,0 +1,12 @@
+{
+  "variant": "no_predictor",
+  "seed": 404,
+  "steps": 79872,
+  "lambda": 2.0,
+  "wall_time_s": 729.4759860038757,
+  "parameter_count": 99512,
+  "macs": 248640,
+  "episodes": 120,
+  "last_success_rate": 0.98,
+  "last_cost_mean": 0.0848690122391207
+}

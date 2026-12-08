@@ -1,0 +1,15 @@
+{
+  "variant": "hac_ppo",
+  "seed": 606,
+  "steps": 79872,
+  "lambda": 1.9648144531250014,
+  "wall_time_s": 798.7111258506775,
+  "parameter_count": 165924,
+  "macs": 276288,
+  "episodes": 111,
+  "last_success_rate": 0.82,
+  "last_cost_mean": 0.0802495596414586,
+  "predictor_samples": 4096,
+  "predictor_loss": 0.020883140619844198,
+  "predictor_iters": 300
+}
